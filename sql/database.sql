@@ -1,77 +1,84 @@
 DROP DATABASE IF EXISTS gestor_reparaciones;
 CREATE DATABASE gestor_reparaciones CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE gestor_reparaciones;
-
-
+ 
+ 
 CREATE TABLE clientes (
     id_cliente INT AUTO_INCREMENT PRIMARY KEY,
-    cedula_identificacion VARCHAR(20) NOT NULL UNIQUE,
-    nombre VARCHAR(100) NOT NULL,
-    telefono VARCHAR(20) NOT NULL,
+    cedula VARCHAR(10) NOT NULL UNIQUE,
+    nombre VARCHAR(80) NOT NULL,
+    apellido VARCHAR(80) NOT NULL,
+    telefono VARCHAR(10) NOT NULL,
     fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-
-
+ 
+ 
 CREATE TABLE tecnicos (
     id_tecnico INT AUTO_INCREMENT PRIMARY KEY,
-    cedula VARCHAR(20) NOT NULL UNIQUE,
-    nombre VARCHAR(100) NOT NULL,
+    cedula VARCHAR(10) NOT NULL UNIQUE,
+    nombre VARCHAR(80) NOT NULL,
+    apellido VARCHAR(80) NOT NULL,
+    telefono VARCHAR(10) NOT NULL,
     especialidad VARCHAR(100) NOT NULL,
     activo TINYINT(1) NOT NULL DEFAULT 1
 ) ENGINE=InnoDB;
-
+ 
+ 
 
 CREATE TABLE productos (
     id_producto INT AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(120) NOT NULL,
     categoria ENUM('Repuesto', 'Telefono') NOT NULL,
     subcategoria VARCHAR(80) NOT NULL,
-    modelo_compatible VARCHAR(100) NOT NULL,
+    color VARCHAR(40) NOT NULL,
+    marca VARCHAR(60) NOT NULL,
+    modelo VARCHAR(100) NOT NULL,        
+    ubicacion_fisica VARCHAR(100) NOT NULL,
     stock INT NOT NULL DEFAULT 0,
     precio DECIMAL(10, 2) NOT NULL
 ) ENGINE=InnoDB;
-
-
+ 
+ 
 CREATE TABLE movimientos_inventario (
     id_movimiento INT AUTO_INCREMENT PRIMARY KEY,
     id_producto INT NOT NULL,
-    tipo_movimiento ENUM('Entrada_Lunes', 'Salida_Reparacion', 'Ajuste') NOT NULL,
+    tipo_movimiento ENUM('Reabastecido', 'Salida/Reparación', 'Ajuste') NOT NULL,
     cantidad INT NOT NULL,
     fecha_movimiento DATE NOT NULL,
     observacion VARCHAR(200) NULL,
     CONSTRAINT fk_mov_producto FOREIGN KEY (id_producto) REFERENCES productos(id_producto)
         ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB;
-
-
+ 
+ 
 CREATE TABLE reparaciones (
     id_reparacion INT AUTO_INCREMENT PRIMARY KEY,
     id_cliente INT NOT NULL,
-    id_tecnico INT NULL, 
+    id_tecnico INT NULL,                      
     marca_telefono VARCHAR(60) NOT NULL,
     modelo_telefono_cliente VARCHAR(100) NOT NULL,
     color_telefono VARCHAR(40) NOT NULL,
     accesorios_incluidos VARCHAR(150) NULL,
     falla_reportada TEXT NOT NULL,
     nota_tecnica TEXT NULL,
-    costo_reparacion DECIMAL(10, 2) NOT NULL DEFAULT 0.00, 
-    aplica_trueque TINYINT(1) NOT NULL DEFAULT 0,
-    id_telefono_trueque INT NULL,
+    costo_reparacion DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    aplica_trueque TINYINT(1) NOT NULL DEFAULT 0, 
+    id_telefono_trueque INT NULL,                 
     decision_cliente ENUM('Pendiente', 'Reparar', 'Trueque') NOT NULL DEFAULT 'Pendiente',
     estado ENUM(
         'Solicitada',
-        'Asignada_Tecnico',
-        'Sin_inventario',
-        'Cotizada_Pendiente_Cliente',
-        'En_reparacion',
-        'Trueque_Aceptado',
+        'Asignada',
+        'Sin Stock',
+        'Cotizada',
+        'En Reparación',
+        'Intercambio Aceptado',
         'Cancelada',
         'Reparado',
         'Entregado'
     ) NOT NULL DEFAULT 'Solicitada',
     recepcion_confirmada TINYINT(1) NOT NULL DEFAULT 0,
-    fecha_creacion_solicitud DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, -- Control de regla de 12 horas
-    fecha_ingreso DATE NOT NULL,
+    fecha_creacion_solicitud DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_ingreso DATE NOT NULL,                 
     fecha_llegada_repuesto DATE NULL,
     duracion_dias INT NOT NULL DEFAULT 1,
     fecha_inicio_real DATE NULL,
@@ -80,38 +87,52 @@ CREATE TABLE reparaciones (
     CONSTRAINT fk_rep_cliente FOREIGN KEY (id_cliente) REFERENCES clientes(id_cliente)
         ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_rep_tecnico FOREIGN KEY (id_tecnico) REFERENCES tecnicos(id_tecnico)
-        ON UPDATE CASCADE ON DELETE SET NULL,
+        ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_rep_tel_trueque FOREIGN KEY (id_telefono_trueque) REFERENCES productos(id_producto)
-        ON UPDATE CASCADE ON DELETE SET NULL
+        ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB;
-
+ 
+ 
 CREATE TABLE detalle_reparacion_repuestos (
     id_detalle INT AUTO_INCREMENT PRIMARY KEY,
     id_reparacion INT NOT NULL,
     id_producto INT NOT NULL,
     cantidad INT NOT NULL DEFAULT 1,
     precio_unitario DECIMAL(10, 2) NOT NULL,
-    subtotal DECIMAL(10, 2) NOT NULL,
+    subtotal DECIMAL(10, 2) GENERATED ALWAYS AS (cantidad * precio_unitario) STORED,
     CONSTRAINT fk_det_reparacion FOREIGN KEY (id_reparacion) REFERENCES reparaciones(id_reparacion)
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_det_producto FOREIGN KEY (id_producto) REFERENCES productos(id_producto)
         ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB;
+ 
+ 
+ 
 
+ 
+INSERT INTO tecnicos (cedula, nombre, apellido, telefono, especialidad) VALUES
+('0923456781', 'Carlos', 'Mendoza', '0998112233', 'Pantallas y Microsoldadura'),
+('0934567892', 'Luis', 'Paredes', '0998223344', 'Baterías, Pines y Software'),
+('0945678903', 'Andrea', 'Silva', '0998334455', 'Placas y Diagnóstico General');
+ 
+ 
+INSERT INTO productos (nombre, categoria, subcategoria, color, marca, modelo, ubicacion_fisica, stock, precio) VALUES
+('Pantalla OLED iPhone 13', 'Repuesto', 'Pantalla', 'Negro', 'Apple', 'iPhone 13', 'Vitrina A1', 4, 145.00),
+('Batería Original iPhone 13', 'Repuesto', 'Batería', 'Negro', 'Apple', 'iPhone 13', 'Vitrina A2', 6, 45.00),
+('Pantalla AMOLED Samsung A54', 'Repuesto', 'Pantalla', 'Blanco', 'Samsung', 'Galaxy A54', 'Vitrina B1', 0, 95.00),
+('Pin de Carga Samsung A54', 'Repuesto', 'Conector', 'Blanco', 'Samsung', 'Galaxy A54', 'Vitrina B2', 5, 25.00),
+('iPhone 13 128GB Reacondicionado', 'Telefono', 'Smartphone', 'Negro', 'Apple', 'iPhone 13', 'Caja Fuerte 1', 2, 260.00),
+('Samsung Galaxy A54 128GB', 'Telefono', 'Smartphone', 'Blanco', 'Samsung', 'Galaxy A54', 'Caja Fuerte 2', 3, 180.00);
+ 
+ 
+INSERT INTO clientes (cedula, nombre, apellido, telefono) VALUES
+('0912345678', 'María Fernanda', 'López', '0991122334'),
+('0987654321', 'Jorge Luis', 'Castro', '0984455667');
+ 
+ 
 
-INSERT INTO tecnicos (nombre, especialidad) VALUES
-('Carlos Mendoza', 'Pantallas y Microsoldadura'),
-('Luis Paredes', 'Baterías, Pines y Software'),
-('Andrea Silva', 'Placas y Diagnóstico General');
-
-INSERT INTO productos (nombre, categoria, subcategoria, modelo_compatible, stock, precio) VALUES
-('Pantalla OLED iPhone 13', 'Repuesto', 'Pantalla', 'iPhone 13', 4, 145.00),
-('Batería Original iPhone 13', 'Repuesto', 'Batería', 'iPhone 13', 6, 45.00),
-('Pantalla AMOLED Samsung A54', 'Repuesto', 'Pantalla', 'Galaxy A54', 0, 95.00),
-('Pin de Carga Samsung A54', 'Repuesto', 'Conector', 'Galaxy A54', 5, 25.00),
-('iPhone 13 128GB Reacondicionado', 'Telefono', 'Smartphone', 'iPhone 13', 2, 260.00),
-('Samsung Galaxy A54 128GB', 'Telefono', 'Smartphone', 'Galaxy A54', 3, 180.00);
-
-INSERT INTO clientes (cedula_identificacion, nombre, telefono) VALUES
-('0912345678', 'María Fernanda López', '0991122334'),
-('0987654321', 'Jorge Luis Castro', '0984455667');
+INSERT INTO reparaciones
+(id_cliente, id_tecnico, marca_telefono, modelo_telefono_cliente, color_telefono, accesorios_incluidos,
+ falla_reportada, costo_reparacion, aplica_trueque, id_telefono_trueque, estado, fecha_ingreso) VALUES
+(1, 1,    'Samsung', 'Galaxy A54', 'Blanco', 'Funda', 'Pantalla rota', 100.00, 1, 6,    'Sin Stock',  CURDATE()),
+(2, NULL, 'Apple',   'iPhone 13',  'Negro',  NULL,    'La batería se descarga muy rápido', 0.00, 0, NULL, 'Solicitada', CURDATE());

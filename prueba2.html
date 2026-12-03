@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FIXTECH - Panel de Administrador</title>
+</head>
+<body>
+    <header>
+        <h1>Panel de Administrador</h1>
+        <nav>
+            <a href="index.php">Administrador</a>
+            <a href="tecnico.php">Técnico</a>
+            <a href="cliente.php">Cliente</a>
+        </nav>
+    </header>
+
+    <main>
+
+        <!-- ================= RESUMEN ================= -->
+        <section>
+            <h2>Resumen rápido</h2>
+            <div>
+                <h3>Órdenes activas</h3>
+                <p id="resumenOrdenesActivas">0</p>
+            </div>
+            <div>
+                <h3>Productos con stock bajo</h3>
+                <p id="resumenStockBajo">0</p>
+            </div>
+            <div>
+                <h3>Cantidad de clientes</h3>
+                <p id="resumenClientes">0</p>
+            </div>
+            <div>
+                <h3>Ganancia total</h3>
+                <p id="resumenGanancia">$0.00</p>
+            </div>
+        </section>
+
+        <!-- ================= CLIENTES ================= -->
+        <section>
+            <h2>Registrar cliente</h2>
+            <form action="index.php" method="post">
+                <input type="hidden" name="accion" value="registrar_cliente">
+
+                <div>
+                    <label for="nombre_cliente">Nombres:</label>
+                    <input type="text" id="nombre_cliente" name="nombre_cliente" maxlength="80" placeholder="Ej. Juan Carlos" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="apellido_cliente">Apellidos:</label>
+                    <input type="text" id="apellido_cliente" name="apellido_cliente" maxlength="80" placeholder="Ej. Pérez López" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="cedula_cliente">Cédula:</label>
+                    <input type="text" id="cedula_cliente" name="cedula_cliente" maxlength="10" placeholder="Ej. 0951123251" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+
+                <div>
+                    <label for="telefono_cliente">Número de teléfono:</label>
+                    <input type="text" id="telefono_cliente" name="telefono_cliente" maxlength="10" placeholder="Ej. 0987654321" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+
+                <button type="submit">Registrar cliente</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Listado de clientes</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Nombres</th>
+                        <th>Apellidos</th>
+                        <th>Cédula</th>
+                        <th>Número de teléfono</th>
+                        <th>Fecha de registro</th>
+                        <th>Órdenes registradas</th>
+                        <th>Órdenes canceladas</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaClientes"></tbody>
+            </table>
+        </section>
+
+        <!-- ================= TÉCNICOS ================= -->
+        <section>
+            <h2>Registrar técnico</h2>
+            <form action="index.php" method="post">
+                <input type="hidden" name="accion" value="registrar_tecnico">
+
+                <div>
+                    <label for="nombre_tecnico">Nombres:</label>
+                    <input type="text" id="nombre_tecnico" name="nombre_tecnico" maxlength="80" placeholder="Ej. Ana María" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="apellido_tecnico">Apellidos:</label>
+                    <input type="text" id="apellido_tecnico" name="apellido_tecnico" maxlength="80" placeholder="Ej. Gómez Ruiz" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="cedula_tecnico">Cédula:</label>
+                    <input type="text" id="cedula_tecnico" name="cedula_tecnico" maxlength="10" placeholder="Ej. 0912345678" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+
+                <div>
+                    <label for="telefono_tecnico">Número de teléfono:</label>
+                    <input type="text" id="telefono_tecnico" name="telefono_tecnico" maxlength="10" placeholder="Ej. 0987654321" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+
+                <div>
+                    <label for="especialidad_tecnico">Especialidad:</label>
+                    <input type="text" id="especialidad_tecnico" name="especialidad_tecnico" maxlength="100" placeholder="Ej. Pantallas, Baterías" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 ,.\/]+" title="Solo se permiten letras, números, espacios, comas, puntos y /." required>
+                </div>
+
+                <button type="submit">Registrar técnico</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Listado de técnicos</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Nombres</th>
+                        <th>Apellidos</th>
+                        <th>Cédula</th>
+                        <th>Teléfono</th>
+                        <th>Especialidad</th>
+                        <th>Estado (activo)</th>
+                        <th>Reparaciones completas</th>
+                        <th>Reparaciones pendientes</th>
+                        <th>Reparaciones canceladas</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaTecnicos"></tbody>
+            </table>
+        </section>
+
+        <!-- ================= SOLICITUDES ================= -->
+        <section>
+            <h2>Solicitudes de reparación</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Cliente</th>
+                        <th>Marca</th>
+                        <th>Modelo</th>
+                        <th>Color</th>
+                        <th>Accesorios</th>
+                        <th>Falla reportada</th>
+                        <th>Fecha de solicitud</th>
+                        <th>Recepción confirmada</th>
+                        <th>Asignar técnico</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaSolicitudes"></tbody>
+            </table>
+        </section>
+
+        <!-- ================= PRODUCTOS ================= -->
+        <section>
+            <h2>Agregar nuevo producto</h2>
+            <form action="index.php" method="post">
+                <input type="hidden" name="accion" value="registrar_producto">
+
+                <div>
+                    <label for="nombre_producto">Nombre del producto:</label>
+                    <input type="text" id="nombre_producto" name="nombre_producto" maxlength="120" placeholder="Ej. Pantalla OLED iPhone 13" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .+\/\-\(\)]+" title="Solo letras, números, espacios y los símbolos . + / - ( )" required>
+                </div>
+
+                <div>
+                    <label for="categoria_producto">Categoría:</label>
+                    <select id="categoria_producto" name="categoria_producto" required>
+                        <option value="">Selecciona categoría</option>
+                        <option value="Repuesto">Repuesto</option>
+                        <option value="Telefono">Teléfono</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="subcategoria_producto">Subcategoría:</label>
+                    <input type="text" id="subcategoria_producto" name="subcategoria_producto" maxlength="80" placeholder="Ej. Pantalla o Smartphone" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .+\/\-]+" title="Solo letras, números, espacios y los símbolos . + / -" required>
+                </div>
+
+                <div>
+                    <label for="marca_producto">Marca:</label>
+                    <input type="text" id="marca_producto" name="marca_producto" maxlength="60" placeholder="Ej. Apple" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .\-]+" title="Solo letras, números, espacios, punto y guion." required>
+                </div>
+
+                <div>
+                    <label for="modelo_producto">Modelo:</label>
+                    <input type="text" id="modelo_producto" name="modelo_producto" maxlength="100" placeholder="Ej. iPhone 13" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .+\/\-\(\)]+" title="Solo letras, números, espacios y los símbolos . + / - ( )" required>
+                </div>
+
+                <div>
+                    <label for="color_producto">Color (opcional):</label>
+                    <input type="text" id="color_producto" name="color_producto" maxlength="40" placeholder="Ej. Azul Marino" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo letras y espacios.">
+                </div>
+
+                <div>
+                    <label for="ubicacion_producto">Ubicación física (opcional):</label>
+                    <input type="text" id="ubicacion_producto" name="ubicacion_producto" maxlength="100" placeholder="Ej. Vitrina A2" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 ]+" title="Solo letras, números y espacios.">
+                </div>
+
+                <div>
+                    <label for="stock_producto">Stock inicial:</label>
+                    <input type="number" id="stock_producto" name="stock_producto" min="0" max="100000" step="1" required>
+                </div>
+
+                <div>
+                    <label for="stock_minimo_producto">Stock mínimo (alerta de stock bajo):</label>
+                    <input type="number" id="stock_minimo_producto" name="stock_minimo_producto" min="0" max="100000" step="1" value="2" required>
+                </div>
+
+                <div>
+                    <label for="precio_producto">Precio:</label>
+                    <input type="number" id="precio_producto" name="precio_producto" min="0.01" max="99999999.99" step="0.01" required>
+                </div>
+
+                <button type="submit">Guardar producto</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Reabastecimiento de stock</h2>
+            <form action="index.php" method="post">
+                <input type="hidden" name="accion" value="reabastecer_stock">
+
+                <div>
+                    <label for="producto_stock">Producto:</label>
+                    <select id="producto_stock" name="producto_stock" required>
+                        <option value="">Selecciona un producto</option>
+                        <!-- Las opciones se llenarán desde la base de datos -->
+                    </select>
+                </div>
+
+                <div>
+                    <label for="cantidad_stock">Cantidad a agregar:</label>
+                    <input type="number" id="cantidad_stock" name="cantidad_stock" min="1" max="100000" step="1" placeholder="Ej. 10" required>
+                </div>
+
+                <div>
+                    <label for="fecha_stock">Fecha de reposición:</label>
+                    <input type="date" id="fecha_stock" name="fecha_stock" required>
+                </div>
+
+                <!-- SOLO PRUEBAS: eliminar en producción -->
+                <div>
+                    <label for="modo_prueba_lunes">
+                        <input type="checkbox" id="modo_prueba_lunes" name="modo_prueba_lunes" value="1">
+                        Modo prueba (permitir reposición en día distinto a lunes)
+                    </label>
+                </div>
+
+                <button type="submit">Actualizar stock</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Movimientos de inventario</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>ID producto</th>
+                        <th>Nombre de producto</th>
+                        <th>Tipo de movimiento</th>
+                        <th>Cantidad</th>
+                        <th>Fecha de movimiento</th>
+                        <th>Observación</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaMovimientos"></tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Listado de productos</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Categoría</th>
+                        <th>Nombre del producto</th>
+                        <th>Subcategoría</th>
+                        <th>Marca</th>
+                        <th>Modelo</th>
+                        <th>Color</th>
+                        <th>Stock</th>
+                        <th>Stock mínimo</th>
+                        <th>Ubicación física</th>
+                        <th>Precio</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaProductos"></tbody>
+            </table>
+        </section>
+
+        <!-- ================= HISTORIAL ================= -->
+        <section>
+            <h2>Listado general de reparaciones</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Cliente</th>
+                        <th>Marca</th>
+                        <th>Modelo</th>
+                        <th>Color</th>
+                        <th>Falla reportada</th>
+                        <th>Técnico asignado</th>
+                        <th>Repuestos utilizados</th>
+                        <th>Nota técnica</th>
+                        <th>Decisión del cliente</th>
+                        <th>Teléfono de trueque</th>
+                        <th>Estado</th>
+                        <th>Fecha de ingreso</th>
+                        <th>Fecha de entrega</th>
+                        <th>Costo</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaHistorialReparaciones"></tbody>
+            </table>
+        </section>
+
+    </main>
+</body>
+</html>
