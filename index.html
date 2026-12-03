@@ -1,521 +1,399 @@
-<?php
-declare(strict_types=1);
-
-require __DIR__ . '/conexion.php';
-
-session_start();
-$_SESSION['token'] ??= bin2hex(random_bytes(32));
-$mensaje = $_SESSION['mensaje'] ?? '';
-unset($_SESSION['mensaje']);
-$error = '';
-$estudiantes = [];
-$entrada = [];
-
-function escapar(string $texto): string
-{
-    return htmlspecialchars($texto, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-}
-
-function leerNota(array $entrada, string $campo, int $maximo): string
-{
-    $valor = $entrada[$campo] ?? '';
-    if (!is_string($valor) || !preg_match('/\A\d{1,2}(?:\.\d{1,2})?\z/', $valor)
-        || (float) $valor < 0.01 || (float) $valor > $maximo) {
-        $numero = substr($campo, -1);
-        throw new InvalidArgumentException("La nota $numero debe estar entre 0.01 y $maximo, con hasta dos decimales.");
-    }
-    return $valor;
-}
-
-try {
-    $pdo = conectar();
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $entrada = $_POST;
-        try {
-            $token = $entrada['token'] ?? null;
-            if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
-                throw new InvalidArgumentException('Recarga la página y vuelve a intentarlo.');
-            }
-
-            switch ($entrada['accion'] ?? '') {
-                case 'registrar':
-                    $nombre = $entrada['nombre'] ?? '';
-                    $nombre = is_string($nombre) ? trim($nombre) : '';
-                    if (!preg_match('/\A[\p{L}\p{M} ]{1,150}\z/u', $nombre)) {
-                        throw new InvalidArgumentException('Escribe un nombre de hasta 150 caracteres con letras y espacios.');
-                    }
-                    $edad = filter_var($entrada['edad'] ?? '', FILTER_VALIDATE_INT, [
-                        'options' => ['min_range' => 1, 'max_range' => 2147483647],
-                    ]);
-                    if ($edad === false) {
-                        throw new InvalidArgumentException('La edad debe ser un entero mayor a cero.');
-                    }
-
-                    $insertar = $pdo->prepare(
-                        'INSERT INTO estudiantes (nombre, edad, nota1, nota2, nota3) VALUES (?, ?, ?, ?, ?)'
-                    );
-                    $insertar->execute([
-                        $nombre, $edad,
-                        leerNota($entrada, 'nota1', 25),
-                        leerNota($entrada, 'nota2', 35),
-                        leerNota($entrada, 'nota3', 40),
-                    ]);
-                    $_SESSION['mensaje'] = "$nombre se registró correctamente.";
-                    break;
-
-                case 'eliminar':
-                    $id = filter_var($entrada['id'] ?? '', FILTER_VALIDATE_INT, [
-                        'options' => ['min_range' => 1],
-                    ]);
-                    if ($id === false) {
-                        throw new InvalidArgumentException('El identificador del estudiante es inválido.');
-                    }
-                    $eliminar = $pdo->prepare('DELETE FROM estudiantes WHERE id = ?');
-                    $eliminar->execute([$id]);
-                    $_SESSION['mensaje'] = $eliminar->rowCount() === 1
-                        ? 'Registro eliminado correctamente.'
-                        : 'El registro ya no existe.';
-                    break;
-
-                default:
-                    throw new InvalidArgumentException('La acción solicitada es inválida.');
-            }
-
-            header('Location: index.php', true, 303);
-            exit;
-        } catch (InvalidArgumentException $excepcion) {
-            http_response_code(422);
-            $error = $excepcion->getMessage();
-        }
-    }
-
-    $estudiantes = $pdo->query(
-        'SELECT id, nombre, edad, nota1, nota2, nota3, total, estado FROM estudiantes ORDER BY id'
-    )->fetchAll();
-} catch (PDOException $excepcion) {
-    http_response_code(500);
-    error_log($excepcion->getMessage());
-    $error = 'No se pudo completar la consulta a ALUMNOS. Revisa MySQL en XAMPP, la importación de ALUMNOS.sql y conexion.php.';
-}
-
-$totalEstudiantes = count($estudiantes);
-$aprobados = count(array_filter($estudiantes, static fn(array $estudiante): bool => $estudiante['estado'] === 'Aprobado'));
-$reprobados = $totalEstudiantes - $aprobados;
-$promedio = $totalEstudiantes ? array_sum(array_column($estudiantes, 'total')) / $totalEstudiantes : 0;
-?>
-
-
 <!DOCTYPE html>
 <html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Panel de estudiantes</title>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>FIXTECH - Panel de Administrador</title>
+    </head>
+    <body>
+        <header>
+            <h1>Panel de Administrador</h1>
+            <nav>
+                <a href="index.php">Administrador</a>
+                <a href="tecnico.php">Técnico</a>
+                <a href="cliente.php">Cliente</a>
+            </nav>
+        </header>
 
-    <!-- ================= CSS ================= -->
-    <style>
-        /* 1. Variables CSS */
-        :root {
-            --primary: #2563eb;
-            --dark: #172554;
-            --background: #f1f5f9;
-            --white: #ffffff;
-            --success: #15803d;
-            --danger: #dc2626;
-            --border: #dbeafe;
-        }
+        <main>
 
-        /* 2. Reset básico */
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-
-        /* 3. Estilos generales */
-        body {
-            font-family: Arial, Helvetica, sans-serif;
-            background: var(--background);
-            color: #1e293b;
-            line-height: 1.6;
-        }
-
-        header {
-            background: linear-gradient(135deg, #1d4ed8, #4338ca);
-            color: white;
-            padding: 35px 20px;
-            text-align: center;
-        }
-
-        header h1 {
-            margin-bottom: 8px;
-        }
-
-        .container {
-            width: min(1100px, 92%);
-            margin: 30px auto;
-        }
-
-        /* 4. Tarjetas de estadísticas */
-        .stats {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 15px;
-            margin-bottom: 25px;
-        }
-
-        .card {
-            background: var(--white);
-            padding: 20px;
-            border-radius: 12px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
-        }
-
-        .card h3 {
-            font-size: 14px;
-            color: #64748b;
-        }
-
-        .card p {
-            font-size: 28px;
-            font-weight: bold;
-            color: var(--primary);
-            margin-top: 8px;
-        }
-
-        /* 5. Formulario */
-        .form-section {
-            background: white;
-            padding: 25px;
-            border-radius: 12px;
-            margin-bottom: 25px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
-        }
-
-        .form-section h2,
-        .table-section h2 {
-            margin-bottom: 20px;
-            color: var(--dark);
-        }
-
-        .form-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 18px;
-        }
-
-        .form-group {
-            display: flex;
-            flex-direction: column;
-        }
-
-        label {
-            font-weight: bold;
-            margin-bottom: 6px;
-        }
-
-        input {
-            padding: 12px;
-            border: 1px solid #cbd5e1;
-            border-radius: 8px;
-            font-size: 15px;
-            transition: 0.3s;
-        }
-
-        /* Pseudoclase focus */
-        input:focus {
-            outline: none;
-            border-color: var(--primary);
-            box-shadow: 0 0 0 3px rgba(37,99,235,0.15);
-        }
-
-        .full-width {
-            grid-column: 1 / -1;
-        }
-
-        /* 6. Botones */
-        button {
-            padding: 12px 18px;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            font-weight: bold;
-            transition: 0.3s;
-        }
-
-        .btn-primary {
-            background: var(--primary);
-            color: white;
-        }
-
-        .btn-primary:hover {
-            background: #1d4ed8;
-            transform: translateY(-2px);
-        }
-
-        .btn-delete {
-            background: #fee2e2;
-            color: var(--danger);
-            padding: 8px 12px;
-        }
-
-        .btn-delete:hover {
-            background: #fecaca;
-        }
-
-        /* 7. Tabla */
-        .table-section {
-            background: white;
-            padding: 25px;
-            border-radius: 12px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
-            overflow-x: auto;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            min-width: 700px;
-        }
-
-        thead {
-            background: #eff6ff;
-        }
-
-        th, td {
-            padding: 14px;
-            text-align: left;
-            border-bottom: 1px solid #e2e8f0;
-        }
-
-        /* Pseudoclase para filas alternadas */
-        tbody tr:nth-child(even) {
-            background: #f8fafc;
-        }
-
-        tbody tr:hover {
-            background: #eff6ff;
-        }
-
-        .badge {
-            padding: 5px 10px;
-            border-radius: 20px;
-            font-size: 12px;
-            font-weight: bold;
-        }
-
-        .approved {
-            background: #dcfce7;
-            color: #166534;
-        }
-
-        .failed {
-            background: #fee2e2;
-            color: #991b1b;
-        }
-
-        /* 8. Diseño responsive */
-        @media (max-width: 768px) {
-            .stats {
-                grid-template-columns: repeat(2, 1fr);
-            }
-
-            .form-grid {
-                grid-template-columns: 1fr;
-            }
-
-            .full-width {
-                grid-column: auto;
-            }
-        }
-
-        @media (max-width: 480px) {
-            .stats {
-                grid-template-columns: 1fr;
-            }
-
-            header h1 {
-                font-size: 24px;
-            }
-        }
-    </style>
-</head>
-
-<body>
-
-    <!-- ================= HTML ================= -->
-
-    <header>
-        <h1>Panel de Registro Académico</h1>
-        <p>Registro de notas con PHP y MariaDB</p>
-    </header>
-
-    <main class="container">
-        <?php if ($error !== ''): ?>
-            <p class="card" role="alert"><?= escapar($error) ?></p>
-        <?php elseif ($mensaje !== ''): ?>
-            <p class="card" role="status"><?= escapar($mensaje) ?></p>
-        <?php endif; ?>
-
-        <!-- Estadísticas -->
-        <section class="stats">
-            <article class="card">
-                <h3>Total estudiantes</h3>
-                <p id="totalEstudiantes"><?= $totalEstudiantes ?></p>
-            </article>
-
-            <article class="card">
-                <h3>Aprobados</h3>
-                <p id="totalAprobados"><?= $aprobados ?></p>
-            </article>
-
-            <article class="card">
-                <h3>Reprobados</h3>
-                <p id="totalReprobados"><?= $reprobados ?></p>
-            </article>
-
-            <article class="card">
-                <h3>Promedio general</h3>
-                <p id="promedioGeneral"><?= number_format($promedio, 2, '.', '') ?></p>
-            </article>
+        <section>
+            <h2>Resumen rápido</h2>
+            <div>
+                <h3>Órdenes activas</h3>
+                <p id="resumenOrdenesActivas">0</p>
+            </div>
+            <div>
+                <h3>Equipos sin stock de repuesto</h3>
+                <p id="resumenSinStock">0</p>
+            </div>
+            <div>
+                <h3>Productos con stock bajo</h3>
+                <p id="resumenStockBajo">0</p>
+            </div>
+            <div>
+                <h3>Cantidad de clientes</h3>
+                <p id="resumenClientes">0</p>
+            </div>
+            <div>
+                <h3>Ganancia total</h3>
+                <p id="resumenGanancia">$0.00</p>
+            </div>
         </section>
 
-        <!-- Formulario -->
-        <section class="form-section">
-            <h2>Registrar estudiante</h2>
-
-            <form id="formEstudiante" action="index.php" method="post">
-                <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
-                <input type="hidden" name="accion" value="registrar">
-
-                <div class="form-grid">
-
-                    <div class="form-group">
-                        <label for="nombre">Nombre completo</label>
-                        <input
-                            type="text"
-                            id="nombre" name="nombre"
-                            value="<?= escapar(is_string($entrada['nombre'] ?? null) ? $entrada['nombre'] : '') ?>"
-                            maxlength="150"
-                            placeholder="Ingrese el nombre"
-                            required
-                        >
-                    </div>
-
-                    <div class="form-group">
-                        <label for="edad">Edad</label>
-                        <input
-                            type="number"
-                            id="edad" name="edad"
-                            value="<?= escapar(is_string($entrada['edad'] ?? null) ? $entrada['edad'] : '') ?>"
-                            min="1" max="2147483647"
-                            placeholder="Ingrese la edad"
-                            required
-                        >
-                    </div>
-
-                    <div class="form-group">
-                        <label for="nota1">Nota 1 (máximo 25)</label>
-                        <input
-                            type="number"
-                            id="nota1" name="nota1"
-                            value="<?= escapar(is_string($entrada['nota1'] ?? null) ? $entrada['nota1'] : '') ?>"
-                            min="0.01"
-                            max="25"
-                            step="0.01"
-                            placeholder="0.01 - 25"
-                            required
-                        >
-                    </div>
-
-                    <div class="form-group">
-                        <label for="nota2">Nota 2 (máximo 35)</label>
-                        <input
-                            type="number"
-                            id="nota2" name="nota2"
-                            value="<?= escapar(is_string($entrada['nota2'] ?? null) ? $entrada['nota2'] : '') ?>"
-                            min="0.01"
-                            max="35"
-                            step="0.01"
-                            placeholder="0.01 - 35"
-                            required
-                        >
-                    </div>
-
-                    <div class="form-group">
-                        <label for="nota3">Nota 3 (máximo 40)</label>
-                        <input
-                            type="number"
-                            id="nota3" name="nota3"
-                            value="<?= escapar(is_string($entrada['nota3'] ?? null) ? $entrada['nota3'] : '') ?>"
-                            min="0.01"
-                            max="40"
-                            step="0.01"
-                            placeholder="0.01 - 40"
-                            required
-                        >
-                    </div>
-
-                    <div class="form-group full-width">
-                        <button type="submit" class="btn-primary">
-                            Registrar estudiante
-                        </button>
-                    </div>
-
+        <section>
+            <h2>Registrar Cliente</h2>
+            <form action="index.php" method="post">
+                <div>
+                    <label for="NombreCl">Nombres:</label>
+                    <input type="text" id="NombreCl" name="NombreCliente" maxlength="80" placeholder="Ej. Juan Carlos" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
                 </div>
+
+                <div>
+                    <label for="ApellidoCl">Apellidos:</label>
+                    <input type="text" id="ApellidoCl" name="ApellidoCliente" maxlength="80" placeholder="Ej. Pérez López" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="CedulaCl">Cédula:</label>
+                    <input type="text" id="CedulaCl" name="CedulaCliente" maxlength="10" placeholder="Ej. 0951123251" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+
+                <div>
+                    <label for="TelefonoCl">Número de Teléfono:</label>
+                    <input type="text" id="TelefonoCl" name="TelefonoCliente" maxlength="10" placeholder="Ej. 0987654321" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+                <button type="submit">Registrar Cliente</button>
             </form>
         </section>
 
-        <!-- Tabla de estudiantes -->
-        <section class="table-section">
-            <h2>Listado de estudiantes</h2>
-
+        <section>
+            <h2>Listado de Clientes</h2>
             <table>
                 <thead>
                     <tr>
-                        <th>Nombre</th>
-                        <th>Edad</th>
-                        <th>Nota 1</th>
-                        <th>Nota 2</th>
-                        <th>Nota 3</th>
-                        <th>Total</th>
-                        <th>Estado</th>
-                        <th>Acción</th>
+                        <th>ID</th>
+                        <th>Nombres</th>
+                        <th>Apellidos</th>
+                        <th>Cédula</th>
+                        <th>Número de teléfono</th>
+                        <th>Órdenes registradas</th>
+                        <th>Órdenes canceladas</th>
+                        <th>Acciones</th>
                     </tr>
                 </thead>
+                <tbody id="tablaClientes"></tbody>
+            </table>
+        </section>
 
-                <tbody id="tablaEstudiantes">
-                    <?php if (!$estudiantes && $error === ''): ?>
-                        <tr><td colspan="8">Todavía no hay estudiantes registrados.</td></tr>
-                    <?php endif; ?>
-                    <?php foreach ($estudiantes as $estudiante): ?>
-                        <tr>
-                            <td><?= escapar($estudiante['nombre']) ?></td>
-                            <td><?= (int) $estudiante['edad'] ?></td>
-                            <td><?= escapar($estudiante['nota1']) ?></td>
-                            <td><?= escapar($estudiante['nota2']) ?></td>
-                            <td><?= escapar($estudiante['nota3']) ?></td>
-                            <td><strong><?= escapar($estudiante['total']) ?></strong></td>
-                            <td>
-                                <span class="badge <?= $estudiante['estado'] === 'Aprobado' ? 'approved' : 'failed' ?>">
-                                    <?= escapar($estudiante['estado']) ?>
-                                </span>
-                            </td>
-                            <td>
-                                <form action="index.php" method="post" onsubmit="return confirm('¿Eliminar este registro?');">
-                                    <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
-                                    <input type="hidden" name="accion" value="eliminar">
-                                    <input type="hidden" name="id" value="<?= (int) $estudiante['id'] ?>">
-                                    <button class="btn-delete" type="submit">Eliminar</button>
-                                </form>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
+        <section>
+            <h2>Registrar Técnico</h2>
+            <form action="index.php" method="post">
+                <div>
+                    <label for="nombreTec">Nombre:</label>
+                    <input type="text" id="nombreTec" name="nombreTec" maxlength="80" placeholder="Ej. Ana María" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="apellidoTec">Apellido:</label>
+                    <input type="text" id="apellidoTec" name="apellidoTec" maxlength="80" placeholder="Ej. Gómez Ruiz" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="cedulaTec">Cédula:</label>
+                    <input type="text" id="cedulaTec" name="cedulaTec" maxlength="10" placeholder="Ej. 0912345678" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+
+                <div>
+                    <label for="TelefonoTec">Número de Teléfono:</label>
+                    <input type="text" id="TelefonoTec" name="TelefonoTec" maxlength="10" placeholder="Ej. 0987654321" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+
+                <div>
+                    <label for="especialTec">Especialidad:</label>
+                    <input type="text" id="especialTec" name="especialTec" maxlength="100" placeholder="Ej. Pantalla y Batería" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ,]+" title="Solo se permiten letras, espacios y coma." required>
+                </div>
+
+                <button type="submit">Registrar Técnico</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Listado de Técnicos</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Nombres</th>
+                        <th>Apellidos</th>
+                        <th>Cédula</th>
+                        <th>Teléfono</th>
+                        <th>Especialidad</th>
+                        <th>Estado (activo)</th>
+                        <th>Reparaciones completas</th>
+                        <th>Reparaciones pendientes</th>
+                        <th>Reparaciones canceladas</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaTecnicos"></tbody>
+            </table>
+        </section>
+
+        <!-- El cliente crea la solicitud (cliente.php). Aquí el admin solo la revisa:
+             asigna un técnico (la acepta) o la elimina. -->
+        <section>
+            <h2>Solicitudes de Reparación</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Cliente</th>
+                        <th>Marca</th>
+                        <th>Modelo</th>
+                        <th>Color</th>
+                        <th>Accesorios</th>
+                        <th>Falla reportada</th>
+                        <th>Fecha de ingreso</th>
+                        <th>Asignar técnico</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaReparaciones">
+                    <!-- Ejemplo de cómo será cada fila (se genera luego con PHP):
+                    <tr>
+                        <td>1</td>
+                        <td>María López</td>
+                        <td>Samsung</td>
+                        <td>Galaxy A54</td>
+                        <td>Blanco</td>
+                        <td>Funda</td>
+                        <td>Pantalla rota</td>
+                        <td>2026-12-03</td>
+                        <td>
+                            <form action="index.php" method="post">
+                                <input type="hidden" name="idReparacion" value="1">
+                                <select name="tecnicoAsignado" required>
+                                    <option value="">Selecciona técnico</option>
+                                </select>
+                                <button type="submit" name="accion" value="asignar">Asignar y aceptar</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form action="index.php" method="post">
+                                <input type="hidden" name="idReparacion" value="1">
+                                <button type="submit" name="accion" value="eliminar">Eliminar</button>
+                            </form>
+                        </td>
+                    </tr>
+                    -->
                 </tbody>
             </table>
         </section>
 
-    </main>
+        <section>
+            <h2>Agregar nuevo producto</h2>
+            <form action="index.php" method="post">
+                <div>
+                    <label for="nombreProd">Nombre del producto:</label>
+                    <input type="text" id="nombreProd" name="nombreProd" maxlength="120" placeholder="Ej. Pantalla OLED iPhone 13" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .+\/\-]+" title="Solo letras, números, espacios y los símbolos . + / -" required>
+                </div>
 
-</body>
+                <div>
+                    <label for="categoriaProd">Categoría:</label>
+                    <select id="categoriaProd" name="categoriaProd" required>
+                        <option value="">Selecciona categoría</option>
+                        <option value="Repuesto">Repuesto</option>
+                        <option value="Telefono">Teléfono</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="subcategoriaProd">Subcategoría:</label>
+                    <input type="text" id="subcategoriaProd" maxlength="80" name="subcategoriaProd" placeholder="Ej. Pantalla o Smartphone" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .+\/\-]+" title="Solo letras, números, espacios y los símbolos . + / -" required>
+                </div>
+
+                <div>
+                    <label for="MarcaProd">Marca:</label>
+                    <input type="text" maxlength="60" id="MarcaProd" name="MarcaProd" placeholder="Ej. Apple" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .\-]+" title="Solo letras, números, espacios, punto y guion." required>
+                </div>
+
+                <div>
+                    <label for="modeloProd">Modelo compatible:</label>
+                    <input type="text" maxlength="100" id="modeloProd" name="modeloProd" placeholder="Ej. iPhone 13" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .+\/\-\(\)]+" title="Solo letras, números, espacios y los símbolos . + / - ( )" required>
+                </div>
+
+                <div>
+                    <label for="colorProd">Color:</label>
+                    <input type="text" id="colorProd" name="colorProd" maxlength="40" placeholder="Ej. Azul Marino" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="ubicacionProd">Ubicación física:</label>
+                    <input type="text" id="ubicacionProd" name="ubicacionProd" placeholder="Ej. Vitrina A2" maxlength="100" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 ]+" title="Solo letras, números y espacios." required>
+                </div>
+
+                <div>
+                    <label for="stockProd">Stock inicial:</label>
+                    <input type="number" id="stockProd" name="stockProd" min="0" max="100000" step="1" required>
+                </div>
+
+                <div>
+                    <label for="precioProd">Precio:</label>
+                    <input type="number" id="precioProd" name="precioProd" min="0.01" max="99999999.99" step="0.01" required>
+                </div>
+
+                <button type="submit">Guardar producto</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Reabastecimiento de Stock</h2>
+            <form action="index.php" method="post">
+                <div>
+                    <label for="productoStock">Producto:</label>
+                    <select id="productoStock" name="productoStock" required>
+                        <option value="">Selecciona un producto</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="cantidadStock">Cantidad a agregar:</label>
+                    <input type="number" id="cantidadStock" name="cantidadStock" min="1" max="100000" step="1" placeholder="Ej. 10" required>
+                </div>
+
+                <div>
+                    <label for="fechaStock">Fecha de reposición:</label>
+                    <input type="date" id="fechaStock" name="fechaStock" required>
+                </div>
+
+                <!-- SOLO PRUEBAS: eliminar en producción -->
+                <div>
+                    <label for="modoPruebaLunes">
+                        <input type="checkbox" id="modoPruebaLunes" name="modoPruebaLunes" value="1">
+                        Modo prueba (permitir reposición en día distinto a lunes)
+                    </label>
+                </div>
+
+                <button type="submit">Actualizar stock</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Movimientos de Inventario</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>ID producto</th>
+                        <th>Nombre de producto</th>
+                        <th>Tipo de movimiento</th>
+                        <th>Cantidad</th>
+                        <th>Fecha de movimiento</th>
+                        <th>Observación</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaMovimientos"></tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Listado de productos</h2>
+
+            <!-- Filtro por categoría -->
+            <form action="index.php" method="get">
+                <label for="filtroCategoria">Categoría:</label>
+                <select id="filtroCategoria" name="categoria">
+                    <option value="">Todas</option>
+                    <option value="Repuesto">Repuesto</option>
+                    <option value="Telefono">Teléfono</option>
+                </select>
+                <button type="submit">Filtrar</button>
+                <a href="index.php">Limpiar filtro</a>
+            </form>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Categoría</th>
+                        <th>Nombre del producto</th>
+                        <th>Subcategoría</th>
+                        <th>Marca</th>
+                        <th>Modelo</th>
+                        <th>Color</th>
+                        <th>Stock</th>
+                        <th>Ubicación física</th>
+                        <th>Precio</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaProductos"></tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Listado general de reparaciones</h2>
+
+            <!-- Filtros por estado y por técnico asignado -->
+            <form action="index.php" method="get">
+                <div>
+                    <label for="filtroEstado">Estado:</label>
+                    <select id="filtroEstado" name="estado">
+                        <option value="">Todos</option>
+                        <option value="Solicitada">Solicitada</option>
+                        <option value="Asignada">Asignada</option>
+                        <option value="Sin Stock">Sin Stock</option>
+                        <option value="Cotizada">Cotizada</option>
+                        <option value="En Reparación">En Reparación</option>
+                        <option value="Intercambio Aceptado">Intercambio Aceptado</option>
+                        <option value="Cancelada">Cancelada</option>
+                        <option value="Reparado">Reparado</option>
+                        <option value="Entregado">Entregado</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="filtroTecnico">Técnico:</label>
+                    <select id="filtroTecnico" name="tecnico">
+                        <option value="">Todos</option>
+                    </select>
+                </div>
+
+                <button type="submit">Filtrar</button>
+                <a href="index.php">Limpiar filtros</a>
+            </form>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Cliente</th>
+                        <th>Marca</th>
+                        <th>Modelo</th>
+                        <th>Color</th>
+                        <th>Falla reportada</th>
+                        <th>Técnico asignado</th>
+                        <th>Repuestos utilizados</th>
+                        <th>Nota técnica</th>
+                        <th>Intercambio</th>
+                        <th>Estado</th>
+                        <th>Fecha de ingreso</th>
+                        <th>Duración (días)</th>
+                        <th>Fin de reparación</th>
+                        <th>Fecha de entrega</th>
+                        <th>Costo</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tablahistorialReparaciones">
+                    <!-- Acciones por fila (se genera luego con PHP):
+                         - "Marcar entregado": solo cuando el estado sea Reparado
+                         - "Eliminar" -->
+                </tbody>
+            </table>
+        </section>
+
+        </main>
+    </body>
 </html>
