@@ -1,0 +1,521 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/conexion.php';
+
+session_start();
+$_SESSION['token'] ??= bin2hex(random_bytes(32));
+$mensaje = $_SESSION['mensaje'] ?? '';
+unset($_SESSION['mensaje']);
+$error = '';
+$estudiantes = [];
+$entrada = [];
+
+function escapar(string $texto): string
+{
+    return htmlspecialchars($texto, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function leerNota(array $entrada, string $campo, int $maximo): string
+{
+    $valor = $entrada[$campo] ?? '';
+    if (!is_string($valor) || !preg_match('/\A\d{1,2}(?:\.\d{1,2})?\z/', $valor)
+        || (float) $valor < 0.01 || (float) $valor > $maximo) {
+        $numero = substr($campo, -1);
+        throw new InvalidArgumentException("La nota $numero debe estar entre 0.01 y $maximo, con hasta dos decimales.");
+    }
+    return $valor;
+}
+
+try {
+    $pdo = conectar();
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $entrada = $_POST;
+        try {
+            $token = $entrada['token'] ?? null;
+            if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
+                throw new InvalidArgumentException('Recarga la página y vuelve a intentarlo.');
+            }
+
+            switch ($entrada['accion'] ?? '') {
+                case 'registrar':
+                    $nombre = $entrada['nombre'] ?? '';
+                    $nombre = is_string($nombre) ? trim($nombre) : '';
+                    if (!preg_match('/\A[\p{L}\p{M} ]{1,150}\z/u', $nombre)) {
+                        throw new InvalidArgumentException('Escribe un nombre de hasta 150 caracteres con letras y espacios.');
+                    }
+                    $edad = filter_var($entrada['edad'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1, 'max_range' => 2147483647],
+                    ]);
+                    if ($edad === false) {
+                        throw new InvalidArgumentException('La edad debe ser un entero mayor a cero.');
+                    }
+
+                    $insertar = $pdo->prepare(
+                        'INSERT INTO estudiantes (nombre, edad, nota1, nota2, nota3) VALUES (?, ?, ?, ?, ?)'
+                    );
+                    $insertar->execute([
+                        $nombre, $edad,
+                        leerNota($entrada, 'nota1', 25),
+                        leerNota($entrada, 'nota2', 35),
+                        leerNota($entrada, 'nota3', 40),
+                    ]);
+                    $_SESSION['mensaje'] = "$nombre se registró correctamente.";
+                    break;
+
+                case 'eliminar':
+                    $id = filter_var($entrada['id'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    if ($id === false) {
+                        throw new InvalidArgumentException('El identificador del estudiante es inválido.');
+                    }
+                    $eliminar = $pdo->prepare('DELETE FROM estudiantes WHERE id = ?');
+                    $eliminar->execute([$id]);
+                    $_SESSION['mensaje'] = $eliminar->rowCount() === 1
+                        ? 'Registro eliminado correctamente.'
+                        : 'El registro ya no existe.';
+                    break;
+
+                default:
+                    throw new InvalidArgumentException('La acción solicitada es inválida.');
+            }
+
+            header('Location: index.php', true, 303);
+            exit;
+        } catch (InvalidArgumentException $excepcion) {
+            http_response_code(422);
+            $error = $excepcion->getMessage();
+        }
+    }
+
+    $estudiantes = $pdo->query(
+        'SELECT id, nombre, edad, nota1, nota2, nota3, total, estado FROM estudiantes ORDER BY id'
+    )->fetchAll();
+} catch (PDOException $excepcion) {
+    http_response_code(500);
+    error_log($excepcion->getMessage());
+    $error = 'No se pudo completar la consulta a ALUMNOS. Revisa MySQL en XAMPP, la importación de ALUMNOS.sql y conexion.php.';
+}
+
+$totalEstudiantes = count($estudiantes);
+$aprobados = count(array_filter($estudiantes, static fn(array $estudiante): bool => $estudiante['estado'] === 'Aprobado'));
+$reprobados = $totalEstudiantes - $aprobados;
+$promedio = $totalEstudiantes ? array_sum(array_column($estudiantes, 'total')) / $totalEstudiantes : 0;
+?>
+
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel de estudiantes</title>
+
+    <!-- ================= CSS ================= -->
+    <style>
+        /* 1. Variables CSS */
+        :root {
+            --primary: #2563eb;
+            --dark: #172554;
+            --background: #f1f5f9;
+            --white: #ffffff;
+            --success: #15803d;
+            --danger: #dc2626;
+            --border: #dbeafe;
+        }
+
+        /* 2. Reset básico */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* 3. Estilos generales */
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            background: var(--background);
+            color: #1e293b;
+            line-height: 1.6;
+        }
+
+        header {
+            background: linear-gradient(135deg, #1d4ed8, #4338ca);
+            color: white;
+            padding: 35px 20px;
+            text-align: center;
+        }
+
+        header h1 {
+            margin-bottom: 8px;
+        }
+
+        .container {
+            width: min(1100px, 92%);
+            margin: 30px auto;
+        }
+
+        /* 4. Tarjetas de estadísticas */
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+
+        .card {
+            background: var(--white);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+
+        .card h3 {
+            font-size: 14px;
+            color: #64748b;
+        }
+
+        .card p {
+            font-size: 28px;
+            font-weight: bold;
+            color: var(--primary);
+            margin-top: 8px;
+        }
+
+        /* 5. Formulario */
+        .form-section {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            margin-bottom: 25px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+
+        .form-section h2,
+        .table-section h2 {
+            margin-bottom: 20px;
+            color: var(--dark);
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 18px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        label {
+            font-weight: bold;
+            margin-bottom: 6px;
+        }
+
+        input {
+            padding: 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 15px;
+            transition: 0.3s;
+        }
+
+        /* Pseudoclase focus */
+        input:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(37,99,235,0.15);
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        /* 6. Botones */
+        button {
+            padding: 12px 18px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.3s;
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #1d4ed8;
+            transform: translateY(-2px);
+        }
+
+        .btn-delete {
+            background: #fee2e2;
+            color: var(--danger);
+            padding: 8px 12px;
+        }
+
+        .btn-delete:hover {
+            background: #fecaca;
+        }
+
+        /* 7. Tabla */
+        .table-section {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 700px;
+        }
+
+        thead {
+            background: #eff6ff;
+        }
+
+        th, td {
+            padding: 14px;
+            text-align: left;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        /* Pseudoclase para filas alternadas */
+        tbody tr:nth-child(even) {
+            background: #f8fafc;
+        }
+
+        tbody tr:hover {
+            background: #eff6ff;
+        }
+
+        .badge {
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .approved {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .failed {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        /* 8. Diseño responsive */
+        @media (max-width: 768px) {
+            .stats {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .full-width {
+                grid-column: auto;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .stats {
+                grid-template-columns: 1fr;
+            }
+
+            header h1 {
+                font-size: 24px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ================= HTML ================= -->
+
+    <header>
+        <h1>Panel de Registro Académico</h1>
+        <p>Registro de notas con PHP y MariaDB</p>
+    </header>
+
+    <main class="container">
+        <?php if ($error !== ''): ?>
+            <p class="card" role="alert"><?= escapar($error) ?></p>
+        <?php elseif ($mensaje !== ''): ?>
+            <p class="card" role="status"><?= escapar($mensaje) ?></p>
+        <?php endif; ?>
+
+        <!-- Estadísticas -->
+        <section class="stats">
+            <article class="card">
+                <h3>Total estudiantes</h3>
+                <p id="totalEstudiantes"><?= $totalEstudiantes ?></p>
+            </article>
+
+            <article class="card">
+                <h3>Aprobados</h3>
+                <p id="totalAprobados"><?= $aprobados ?></p>
+            </article>
+
+            <article class="card">
+                <h3>Reprobados</h3>
+                <p id="totalReprobados"><?= $reprobados ?></p>
+            </article>
+
+            <article class="card">
+                <h3>Promedio general</h3>
+                <p id="promedioGeneral"><?= number_format($promedio, 2, '.', '') ?></p>
+            </article>
+        </section>
+
+        <!-- Formulario -->
+        <section class="form-section">
+            <h2>Registrar estudiante</h2>
+
+            <form id="formEstudiante" action="index.php" method="post">
+                <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                <input type="hidden" name="accion" value="registrar">
+
+                <div class="form-grid">
+
+                    <div class="form-group">
+                        <label for="nombre">Nombre completo</label>
+                        <input
+                            type="text"
+                            id="nombre" name="nombre"
+                            value="<?= escapar(is_string($entrada['nombre'] ?? null) ? $entrada['nombre'] : '') ?>"
+                            maxlength="150"
+                            placeholder="Ingrese el nombre"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="edad">Edad</label>
+                        <input
+                            type="number"
+                            id="edad" name="edad"
+                            value="<?= escapar(is_string($entrada['edad'] ?? null) ? $entrada['edad'] : '') ?>"
+                            min="1" max="2147483647"
+                            placeholder="Ingrese la edad"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="nota1">Nota 1 (máximo 25)</label>
+                        <input
+                            type="number"
+                            id="nota1" name="nota1"
+                            value="<?= escapar(is_string($entrada['nota1'] ?? null) ? $entrada['nota1'] : '') ?>"
+                            min="0.01"
+                            max="25"
+                            step="0.01"
+                            placeholder="0.01 - 25"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="nota2">Nota 2 (máximo 35)</label>
+                        <input
+                            type="number"
+                            id="nota2" name="nota2"
+                            value="<?= escapar(is_string($entrada['nota2'] ?? null) ? $entrada['nota2'] : '') ?>"
+                            min="0.01"
+                            max="35"
+                            step="0.01"
+                            placeholder="0.01 - 35"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="nota3">Nota 3 (máximo 40)</label>
+                        <input
+                            type="number"
+                            id="nota3" name="nota3"
+                            value="<?= escapar(is_string($entrada['nota3'] ?? null) ? $entrada['nota3'] : '') ?>"
+                            min="0.01"
+                            max="40"
+                            step="0.01"
+                            placeholder="0.01 - 40"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group full-width">
+                        <button type="submit" class="btn-primary">
+                            Registrar estudiante
+                        </button>
+                    </div>
+
+                </div>
+            </form>
+        </section>
+
+        <!-- Tabla de estudiantes -->
+        <section class="table-section">
+            <h2>Listado de estudiantes</h2>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>Nombre</th>
+                        <th>Edad</th>
+                        <th>Nota 1</th>
+                        <th>Nota 2</th>
+                        <th>Nota 3</th>
+                        <th>Total</th>
+                        <th>Estado</th>
+                        <th>Acción</th>
+                    </tr>
+                </thead>
+
+                <tbody id="tablaEstudiantes">
+                    <?php if (!$estudiantes && $error === ''): ?>
+                        <tr><td colspan="8">Todavía no hay estudiantes registrados.</td></tr>
+                    <?php endif; ?>
+                    <?php foreach ($estudiantes as $estudiante): ?>
+                        <tr>
+                            <td><?= escapar($estudiante['nombre']) ?></td>
+                            <td><?= (int) $estudiante['edad'] ?></td>
+                            <td><?= escapar($estudiante['nota1']) ?></td>
+                            <td><?= escapar($estudiante['nota2']) ?></td>
+                            <td><?= escapar($estudiante['nota3']) ?></td>
+                            <td><strong><?= escapar($estudiante['total']) ?></strong></td>
+                            <td>
+                                <span class="badge <?= $estudiante['estado'] === 'Aprobado' ? 'approved' : 'failed' ?>">
+                                    <?= escapar($estudiante['estado']) ?>
+                                </span>
+                            </td>
+                            <td>
+                                <form action="index.php" method="post" onsubmit="return confirm('¿Eliminar este registro?');">
+                                    <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                                    <input type="hidden" name="accion" value="eliminar">
+                                    <input type="hidden" name="id" value="<?= (int) $estudiante['id'] ?>">
+                                    <button class="btn-delete" type="submit">Eliminar</button>
+                                </form>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </section>
+
+    </main>
+
+</body>
+</html>

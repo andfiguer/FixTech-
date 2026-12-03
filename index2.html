@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="es">
+    <head> 
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title> FIXTECH </title>
+    </head>
+    <body>
+        <header>
+            <h1> Panel de Administrador </h1>
+            <nav>
+                
+                <a href="index.php"> Administrador </a>
+                <a href="tecnico.php"> Técnico </a>
+                <a href="cliente.php"> Cliente</a>
+            </nav>
+        </header>
+
+        <section> 
+            <h2> Resumen rápido </h2>
+            <div>
+                <h3> Ordenes Activas </h3>
+                <p> 0 </p>
+            </div>
+
+            <div>
+                <h3>  Productos con Stock Bajo </h3>
+                <p> 0 </p>
+            </div>
+
+            <div>
+                <h3> Cantidad de Clientes</h3>
+                <p> 0 </p>
+            </div>
+
+            <div>
+                <h3> Ganancia Total </h3>
+                <p> $0.00 </p>
+            </div>
+        </section>
+
+        <section>
+            <h2>Registrar Cliente</h2>
+            <form action="index.php" method="post">
+                <div>
+                    <label for="NombreCl">Nombres:</label>
+                    <input type="text" id="NombreCl" name="NombreCliente" placeholder="Ej. Juan Carlos" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="ApellidoCl">Apellidos:</label>
+                    <input type="text" id="ApellidoCl" name="ApellidoCliente" placeholder="Ej. Pérez López" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="CedulaCl">Cédula:</label>
+                    <input type="text" id="CedulaCl" name="CedulaCliente" maxlength="10" placeholder="Ej. 0951123251" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+
+                <div>
+                    <label for="TelefonoCl">Número de Teléfono:</label>
+                    <input type="text" id="TelefonoCl" name="TelefonoCliente" maxlength="10" placeholder="Ej. 0987654321" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+                <button type="submit">Registrar Cliente</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Registrar Técnico</h2>
+            <form action="index.php" method="post">
+                <div>
+                    <label for="nombreTec">Nombre:</label>
+                    <input type="text" id="nombreTec" name="nombreTec" placeholder="Ej. Ana María" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="apellidoTec">Apellido:</label>
+                    <input type="text" id="apellidoTec" name="apellidoTec" placeholder="Ej. Gómez Ruiz" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios." required>
+                </div>
+
+                <div>
+                    <label for="cedulaTec">Cédula:</label>
+                    <input type="text" id="cedulaTec" name="cedulaTec" maxlength="10" placeholder="Ej. 0912345678" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                </div>
+
+                <div>
+                    <label for="especialTec">Especialidad:</label>
+                    <input type="text" id="especialTec" name="especialTec" placeholder="Ej. Pantalla y Bateria" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo se permiten letras y espacios."
+                        required>
+                </div>
+
+                <button type="submit">Registrar Técnico</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Solicitudes de Reparación</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th> Orden </th>
+                        <th> Cliente</th>
+                        <th> Marca </th>
+                        <th> Modelo </th>
+                        <th> Falla Reportada</th>
+                        <th> Asignar Técnico</th>
+                        <th> Acciones</th>
+                    </tr>
+                </thead>
+                 <tbody id="tablaReparaciones"></tbody>
+                    
+                    <!-- <td>
+                        <form action="index.php" method="post">
+                            <select name="id_tecnico" required>
+                                <option value="">Selecciona técnico</option>
+                            </select>
+                            <button type="submit">Asignar</button>
+                        </form>
+                    </td>
+                    <td>
+                        <form action="index.php" method="post">
+                            <button type="submit">Dar de baja</button>
+                        </form>
+                    </td> 
+                    !-->
+            </table>
+        </section>
+
+        <section>
+            <h2>Agregar nuevo producto</h2>
+            <form action="index.php" method="post">
+                <div>
+                    <label for="nombreProd">Nombre del producto:</label>
+                    <input
+                        type="text"
+                        id="nombreProd"
+                        name="nombreProd"
+                        placeholder="Ej. Pantalla OLED iPhone 13"
+                        pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 ]+"
+                        title="Solo letras, números y espacios."
+                        required
+                    >
+                </div>
+
+                <div>
+                    <label for="categoriaProd">Categoría:</label>
+                    <select id="categoriaProd" name="categoriaProd" required>
+                        <option value="">Selecciona categoría</option>
+                        <option value="Repuesto">Repuesto</option>
+                        <option value="Telefono">Telefono</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="subcategoriaProd">Subcategoría:</label>
+                    <input
+                        type="text"
+                        id="subcategoriaProd"
+                        name="subcategoriaProd"
+                        placeholder="Ej. Pantalla o Smartphone"
+                        pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 ]+"
+                        title="Solo letras, números y espacios."
+                        required
+                    >
+                </div>
+
+                <div>
+                    <label for="modeloProd">Modelo compatible:</label>
+                    <input
+                        type="text"
+                        id="modeloProd"
+                        name="modeloProd"
+                        placeholder="Ej. iPhone 13"
+                        pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 ]+"
+                        title="Solo letras, números y espacios."
+                        required
+                    >
+                </div>
+
+                <div>
+                    <label for="stockProd">Stock inicial:</label>
+                    <input
+                        type="text"
+                        id="stockProd"
+                        name="stockProd"
+                        placeholder="Ej. 5"
+                        inputmode="numeric"
+                        pattern="[0-9]+"
+                        title="Ingresa solo números enteros."
+                        required
+                    >
+                </div>
+
+                <div>
+                    <label for="precioProd">Precio:</label>
+                    <input
+                        type="text"
+                        id="precioProd"
+                        name="precioProd"
+                        placeholder="Ej. 145.00"
+                        inputmode="decimal"
+                        pattern="[0-9]+(\.[0-9]{1,2})?"
+                        title="Ingresa un monto válido, por ejemplo 145.00."
+                        required
+                    >
+                </div>
+
+                <button type="submit">Guardar producto</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Llenar stock (regla de los lunes)</h2>
+            <form action="index.php" method="post">
+                <div>
+                    <label for="productoStock">Producto:</label>
+                    <select id="productoStock" name="productoStock" required>
+                        <option value="">Selecciona un producto</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="cantidadStock">Cantidad a agregar:</label>
+                    <input
+                        type="text"
+                        id="cantidadStock"
+                        name="cantidadStock"
+                        placeholder="Ej. 10"
+                        inputmode="numeric"
+                        pattern="[0-9]+"
+                        title="Ingresa solo números enteros."
+                        required
+                    >
+                </div>
+
+                <div>
+                    <label for="fechaStock">Fecha de reposición:</label>
+                    <input type="date" id="fechaStock" name="fechaStock" required>
+                </div>
+
+                <div>
+                    <label for="modoPruebaLunes">
+                        <input type="checkbox" id="modoPruebaLunes" name="modoPruebaLunes" value="1">
+                        Modo prueba (permitir reposición en día distinto a lunes)
+                    </label>
+                </div>
+
+                <button type="submit">Actualizar stock</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Listado general de reparaciones</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Orden</th>
+                        <th>Cliente</th>
+                        <th>Equipo</th>
+                        <th>Técnico</th>
+                        <th>Costo</th>
+                        <th>Regla 50% / Decisión</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>#1</td>
+                        <td>Juan Carlos Pérez López</td>
+                        <td>Apple iPhone 13 - Negro</td>
+                        <td>Sin asignar</td>
+                        <td>$0.00</td>
+                        <td>Pendiente de cotización</td>
+                        <td>Solicitada</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+    </body>
+</html>
