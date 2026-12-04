@@ -1,0 +1,462 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/conexion.php';
+
+date_default_timezone_set('America/Guayaquil');
+session_start();
+$_SESSION['token'] ??= bin2hex(random_bytes(32));
+$mensaje = $_SESSION['mensaje'] ?? '';
+unset($_SESSION['mensaje']);
+
+// Variables que usa el HTML. Si algo falla, quedan vacías.
+$error = '';
+$entrada = [];
+$cedula = '';
+$cliente = null;
+$reparaciones = [];
+$oferta = null;
+$estadosCancelables = ['Solicitada', 'Asignada', 'Sin Stock', 'Cotizada'];
+
+
+
+// Texto especial a un texto aceptado para HTML
+function escapar(string $texto): string
+{
+    return htmlspecialchars($texto, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+
+// Muestra cualquier valor de la BD. Si viene NULL muestra vacío.
+function mostrar(mixed $valor): string
+{
+    return $valor === null ? '' : escapar((string) $valor);
+}
+
+
+// Muestra un valor como dinero: $0.00
+function dinero(mixed $valor): string
+{
+    return '$' . number_format((float) $valor, 2, '.', '');
+}
+
+
+// Lee un campo de texto del formulario y le quita los espacios.
+function leerTexto(array $datos, string $campo): string
+{
+    $valor = $datos[$campo] ?? '';
+    return is_string($valor) ? trim($valor) : '';
+}
+
+
+// Busca al cliente por cédula. Si no existe lanza el error.
+function buscarCliente(PDO $pdo, string $cedula): array
+{
+    if (!preg_match('/\A\d{10}\z/', $cedula)) {
+        throw new InvalidArgumentException('La cédula debe tener exactamente 10 dígitos.');
+    }
+    $consulta = $pdo->prepare('SELECT id_cliente, cedula, nombre, apellido, telefono FROM clientes WHERE cedula = ?');
+    $consulta->execute([$cedula]);
+    $encontrado = $consulta->fetch();
+    if (!$encontrado) {
+        throw new InvalidArgumentException('No existe un cliente con esa cédula. Acércate a administración para registrarte.');
+    }
+    return $encontrado;
+}
+
+
+// Busca la reparación y comprueba que sea del cliente.
+function buscarReparacion(PDO $pdo, int $idReparacion, int $idCliente): array
+{
+    $consulta = $pdo->prepare('SELECT * FROM reparaciones WHERE id_reparacion = ? AND id_cliente = ?');
+    $consulta->execute([$idReparacion, $idCliente]);
+    $reparacion = $consulta->fetch();
+    if (!$reparacion) {
+        throw new InvalidArgumentException('La reparación no existe o no es tuya.');
+    }
+    return $reparacion;
+}
+
+
+
+try {
+    $pdo = conectar();
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $entrada = $_POST;
+        $cedula = leerTexto($entrada, 'cedula');
+
+        try {
+            $token = $entrada['token'] ?? null;
+            if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
+                throw new InvalidArgumentException('Recarga la página y vuelve a enviar el formulario.');
+            }
+
+            // Todas las acciones necesitan la cédula del cliente.
+            $datosCliente = buscarCliente($pdo, $cedula);
+            $idCliente = (int) $datosCliente['id_cliente'];
+
+            switch ($entrada['accion'] ?? '') {
+                case 'solicitar':
+                    // El cliente deja su teléfono: se registra la solicitud.
+                    $marca = leerTexto($entrada, 'marca');
+                    $modelo = leerTexto($entrada, 'modelo');
+                    $color = leerTexto($entrada, 'color');
+                    $accesorios = leerTexto($entrada, 'accesorios');
+                    $falla = leerTexto($entrada, 'falla');
+
+                    if (!preg_match('/\A[\p{L}\p{M}0-9 .\-]{1,60}\z/u', $marca)) {
+                        throw new InvalidArgumentException('La marca solo admite letras, números, espacios, punto y guion.');
+                    }
+                    if (!preg_match('/\A[\p{L}\p{M}0-9 .+\/\-()]{1,100}\z/u', $modelo)) {
+                        throw new InvalidArgumentException('El modelo solo admite letras, números, espacios y los símbolos . + / - ( )');
+                    }
+                    if (!preg_match('/\A[\p{L}\p{M} ]{1,40}\z/u', $color)) {
+                        throw new InvalidArgumentException('El color solo admite letras y espacios.');
+                    }
+                    if (mb_strlen($accesorios) > 150) {
+                        throw new InvalidArgumentException('Los accesorios admiten hasta 150 caracteres.');
+                    }
+                    if ($falla === '' || mb_strlen($falla) > 500) {
+                        throw new InvalidArgumentException('Describe la falla (hasta 500 caracteres).');
+                    }
+
+                    $insertar = $pdo->prepare(
+                        'INSERT INTO reparaciones (id_cliente, marca_telefono, modelo_telefono_cliente, color_telefono, accesorios_incluidos, falla_reportada, fecha_ingreso) '
+                        . 'VALUES (?, ?, ?, ?, ?, ?, CURDATE())' // Los ? son los valores en mi arreglo
+                    );
+                    $insertar->execute([$idCliente, $marca, $modelo, $color, $accesorios === '' ? null : $accesorios, $falla]);
+
+                    $_SESSION['mensaje'] = 'Solicitud #' . $pdo->lastInsertId() . ' registrada. Espera que se te asigne un técnico.';
+                    break;
+
+
+                case 'decidir':
+                    // El cliente elige: reparar su teléfono o cambiarlo por uno nuevo.
+                    $idReparacion = filter_var($entrada['id_reparacion'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    if ($idReparacion === false) {
+                        throw new InvalidArgumentException('La reparación no es válida.');
+                    }
+                    $reparacion = buscarReparacion($pdo, $idReparacion, $idCliente);
+
+                    if ($reparacion['estado'] !== 'Cotizada' || (int) $reparacion['aplica_trueque'] !== 1 || $reparacion['decision_cliente'] !== 'Pendiente') {
+                        throw new InvalidArgumentException('Esta reparación no tiene una oferta de cambio pendiente.');
+                    }
+
+                    $decision = $entrada['decision'] ?? '';
+
+                    if ($decision === 'Reparar') {
+                        $cambiar = $pdo->prepare("UPDATE reparaciones SET decision_cliente = 'Reparar' WHERE id_reparacion = ?");
+                        $cambiar->execute([$idReparacion]);
+                        $_SESSION['mensaje'] = 'Elegiste reparar tu teléfono. El técnico continuará con la reparación.';
+
+                    } elseif ($decision === 'Trueque') {
+                        // Se entrega el teléfono nuevo: se da de baja del inventario.
+                        $pdo->beginTransaction();
+
+                        $descontar = $pdo->prepare('UPDATE productos SET stock = stock - 1 WHERE id_producto = ? AND stock >= 1');
+                        $descontar->execute([$reparacion['id_telefono_trueque']]);
+                        if ($descontar->rowCount() !== 1) {
+                            throw new InvalidArgumentException('El teléfono nuevo ya no tiene stock. Elige reparar o vuelve más tarde.');
+                        }
+
+                        $movimiento = $pdo->prepare(
+                            "INSERT INTO movimientos_inventario (id_producto, tipo_movimiento, cantidad, fecha_movimiento, observacion) "
+                            . "VALUES (?, 'Salida/Reparación', 1, CURDATE(), ?)"
+                        );
+                        $movimiento->execute([$reparacion['id_telefono_trueque'], 'Intercambio de la reparación #' . $idReparacion]);
+
+                        $cambiar = $pdo->prepare("UPDATE reparaciones SET decision_cliente = 'Trueque', estado = 'Intercambio Aceptado' WHERE id_reparacion = ?");
+                        $cambiar->execute([$idReparacion]);
+
+                        $pdo->commit();
+                        $_SESSION['mensaje'] = 'Aceptaste el cambio por un teléfono nuevo. Acércate a retirarlo.';
+
+                    } else {
+                        throw new InvalidArgumentException('Elige reparar o cambiar el teléfono.');
+                    }
+                    break;
+
+
+                case 'cancelar':
+                    // El cliente cancela mientras la reparación no haya empezado.
+                    $idReparacion = filter_var($entrada['id_reparacion'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    if ($idReparacion === false) {
+                        throw new InvalidArgumentException('La reparación no es válida.');
+                    }
+                    $reparacion = buscarReparacion($pdo, $idReparacion, $idCliente);
+
+                    if (!in_array($reparacion['estado'], $estadosCancelables, true)) {
+                        throw new InvalidArgumentException('Ya no se puede cancelar: la reparación está ' . $reparacion['estado'] . '.');
+                    }
+
+                    $cambiar = $pdo->prepare("UPDATE reparaciones SET estado = 'Cancelada' WHERE id_reparacion = ?");
+                    $cambiar->execute([$idReparacion]);
+                    $_SESSION['mensaje'] = 'La reparación #' . $idReparacion . ' fue cancelada.';
+                    break;
+
+
+                default:
+                    throw new InvalidArgumentException('Acción no válida.');
+            }
+
+            header('Location: cliente.php?cedula=' . urlencode($cedula), true, 303);
+            exit;
+
+        } catch (InvalidArgumentException $exception) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack(); // Deshace lo que se alcanzó a guardar
+            }
+            http_response_code(422);
+            $error = $exception->getMessage();
+        }
+    } else {
+        $cedula = is_string($_GET['cedula'] ?? null) ? trim($_GET['cedula']) : '';
+    }
+
+    // Si hay cédula, busco al cliente y sus reparaciones.
+    if (preg_match('/\A\d{10}\z/', $cedula)) {
+        $consulta = $pdo->prepare('SELECT id_cliente, cedula, nombre, apellido, telefono FROM clientes WHERE cedula = ?');
+        $consulta->execute([$cedula]);
+        $cliente = $consulta->fetch() ?: null;
+
+        if ($cliente === null && $error === '') {
+            $error = 'No existe un cliente con esa cédula. Acércate a administración para registrarte.';
+        }
+    } elseif ($cedula !== '' && $error === '') {
+        $error = 'La cédula debe tener exactamente 10 dígitos.';
+    }
+
+    if ($cliente !== null) {
+        $consulta = $pdo->prepare(
+            "SELECT r.id_reparacion, r.marca_telefono, r.modelo_telefono_cliente, r.color_telefono, r.falla_reportada, "
+            . "r.costo_reparacion, r.aplica_trueque, r.decision_cliente, r.estado, r.fecha_ingreso, r.fecha_llegada_repuesto, "
+            . "r.duracion_dias, r.fecha_fin_reparacion, r.fecha_entrega, "
+            . "DATE_ADD(COALESCE(r.fecha_inicio_real, r.fecha_llegada_repuesto, r.fecha_ingreso), INTERVAL r.duracion_dias DAY) AS entrega_estimada, "
+            . "CONCAT(t.nombre, ' ', t.apellido) AS tecnico, p.nombre AS telefono_nuevo, p.precio AS precio_nuevo "
+            . 'FROM reparaciones r '
+            . 'LEFT JOIN tecnicos t ON t.id_tecnico = r.id_tecnico '
+            . 'LEFT JOIN productos p ON p.id_producto = r.id_telefono_trueque '
+            . 'WHERE r.id_cliente = ? ORDER BY r.id_reparacion DESC'
+        );
+        $consulta->execute([$cliente['id_cliente']]);
+        $reparaciones = $consulta->fetchAll();
+
+        // La primera oferta de cambio pendiente se muestra en un pop up.
+        foreach ($reparaciones as $fila) {
+            if ($oferta === null && $fila['estado'] === 'Cotizada' && (int) $fila['aplica_trueque'] === 1 && $fila['decision_cliente'] === 'Pendiente') {
+                $oferta = $fila;
+            }
+        }
+    }
+
+} catch (PDOException $exception) {
+    // Guardamos el error en log y aquí muestro el mensaje de error
+    if (isset($pdo) && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    http_response_code(500);
+    error_log($exception->getMessage());
+    $error = 'Falla en la consulta a la base de datos.';
+}
+?>
+
+<!DOCTYPE html>
+<html lang="es">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>FIXTECH - Portal del Cliente</title>
+        <link rel="stylesheet" href="../css/estilos.css">
+    </head>
+    <body>
+        <header>
+            <h1>Portal del Cliente</h1>
+            <nav>
+                <a href="index.php">Administrador</a>
+                <a href="tecnico.php">Técnico</a>
+                <a href="cliente.php">Cliente</a>
+            </nav>
+        </header>
+
+        <main>
+            <!-- Pop up de mensajes: se cierra con el botón sin usar JavaScript -->
+            <?php if ($error !== '' || $mensaje !== ''): ?>
+                <dialog id="popup" open>
+                    <h3><?= $error !== '' ? 'Atención' : 'Aviso' ?></h3>
+                    <p role="<?= $error !== '' ? 'alert' : 'status' ?>"><?= escapar($error !== '' ? $error : $mensaje) ?></p>
+                    <form method="dialog">
+                        <button type="submit">Cerrar</button>
+                    </form>
+                </dialog>
+
+            <!-- Pop up de la oferta: la reparación cuesta más del 50% del teléfono nuevo -->
+            <?php elseif ($oferta !== null): ?>
+                <dialog id="popupOferta" open>
+                    <h3>Te ofrecemos un teléfono nuevo</h3>
+                    <p>
+                        Reparar tu <?= mostrar($oferta['marca_telefono'] . ' ' . $oferta['modelo_telefono_cliente']) ?>
+                        cuesta <?= dinero($oferta['costo_reparacion']) ?>, más del 50% de un
+                        <?= mostrar($oferta['telefono_nuevo']) ?> nuevo (<?= dinero($oferta['precio_nuevo']) ?>).
+                    </p>
+                    <form action="cliente.php" method="post">
+                        <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                        <input type="hidden" name="accion" value="decidir">
+                        <input type="hidden" name="cedula" value="<?= escapar($cedula) ?>">
+                        <input type="hidden" name="id_reparacion" value="<?= (int) $oferta['id_reparacion'] ?>">
+                        <button type="submit" name="decision" value="Trueque">Aceptar teléfono nuevo</button>
+                        <button type="submit" name="decision" value="Reparar">Prefiero reparar</button>
+                    </form>
+                    <form method="dialog">
+                        <button type="submit">Decidir después</button>
+                    </form>
+                </dialog>
+            <?php endif; ?>
+
+
+            <section>
+                <h2>Consultar mis reparaciones</h2>
+                <form action="cliente.php" method="get">
+                    <label for="cedulaConsulta">Cédula:</label>
+                    <input type="text" id="cedulaConsulta" name="cedula" value="<?= escapar($cedula) ?>" maxlength="10" placeholder="Ej. 0912345678" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
+                    <button type="submit">Consultar</button>
+                </form>
+            </section>
+
+
+            <?php if ($cliente !== null): ?>
+
+            <section>
+                <h2>Mis datos</h2>
+                <div>
+                    <h3>Cliente</h3>
+                    <p><?= mostrar($cliente['nombre'] . ' ' . $cliente['apellido']) ?></p>
+                </div>
+                <div>
+                    <h3>Cédula</h3>
+                    <p><?= mostrar($cliente['cedula']) ?></p>
+                </div>
+                <div>
+                    <h3>Teléfono</h3>
+                    <p><?= mostrar($cliente['telefono']) ?></p>
+                </div>
+                <div>
+                    <h3>Reparaciones</h3>
+                    <p><?= count($reparaciones) ?></p>
+                </div>
+            </section>
+
+
+            <section>
+                <h2>Mis reparaciones</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Equipo</th>
+                            <th>Falla reportada</th>
+                            <th>Técnico</th>
+                            <th>Estado</th>
+                            <th>Fecha de ingreso</th>
+                            <th>Llegada del repuesto</th>
+                            <th>Entrega estimada</th>
+                            <th>Fecha de entrega</th>
+                            <th>Costo</th>
+                            <th>Teléfono nuevo ofrecido</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tablaMisReparaciones">
+                        <?php if (!$reparaciones): ?>
+                            <tr><td colspan="12">Todavía no tienes reparaciones registradas.</td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($reparaciones as $fila): ?>
+                            <tr>
+                                <td><?= (int) $fila['id_reparacion'] ?></td>
+                                <td><?= mostrar($fila['marca_telefono'] . ' ' . $fila['modelo_telefono_cliente'] . ' (' . $fila['color_telefono'] . ')') ?></td>
+                                <td><?= mostrar($fila['falla_reportada']) ?></td>
+                                <td><?= $fila['tecnico'] === null ? 'Por asignar' : mostrar($fila['tecnico']) ?></td>
+                                <td><?= mostrar($fila['estado']) ?></td>
+                                <td><?= mostrar($fila['fecha_ingreso']) ?></td>
+                                <td><?= mostrar($fila['fecha_llegada_repuesto']) ?></td>
+                                <td><?= in_array($fila['estado'], ['Solicitada', 'Cancelada'], true) ? '' : mostrar($fila['entrega_estimada']) ?></td>
+                                <td><?= mostrar($fila['fecha_entrega']) ?></td>
+                                <td><?= (float) $fila['costo_reparacion'] > 0 ? dinero($fila['costo_reparacion']) : 'Por cotizar' ?></td>
+                                <td>
+                                    <?php if ((int) $fila['aplica_trueque'] === 1): ?>
+                                        <?= mostrar($fila['telefono_nuevo']) ?> (<?= dinero($fila['precio_nuevo']) ?>)
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <?php if ($fila['estado'] === 'Cotizada' && (int) $fila['aplica_trueque'] === 1 && $fila['decision_cliente'] === 'Pendiente'): ?>
+                                        <form action="cliente.php" method="post">
+                                            <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                                            <input type="hidden" name="accion" value="decidir">
+                                            <input type="hidden" name="cedula" value="<?= escapar($cedula) ?>">
+                                            <input type="hidden" name="id_reparacion" value="<?= (int) $fila['id_reparacion'] ?>">
+                                            <button type="submit" name="decision" value="Trueque">Aceptar teléfono nuevo</button>
+                                            <button type="submit" name="decision" value="Reparar">Reparar</button>
+                                        </form>
+                                    <?php endif; ?>
+                                    <?php if (in_array($fila['estado'], $estadosCancelables, true)): ?>
+                                        <form action="cliente.php" method="post" onsubmit="return confirm('¿Desea cancelar esta reparación?');">
+                                            <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                                            <input type="hidden" name="accion" value="cancelar">
+                                            <input type="hidden" name="cedula" value="<?= escapar($cedula) ?>">
+                                            <input type="hidden" name="id_reparacion" value="<?= (int) $fila['id_reparacion'] ?>">
+                                            <button type="submit">Cancelar</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </section>
+
+
+            <section>
+                <h2>Solicitar reparación</h2>
+                <form action="cliente.php" method="post">
+                    <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                    <input type="hidden" name="accion" value="solicitar">
+                    <input type="hidden" name="cedula" value="<?= escapar($cedula) ?>">
+
+                    <div>
+                        <label for="marcaTel">Marca:</label>
+                        <input type="text" id="marcaTel" name="marca" maxlength="60" placeholder="Ej. Samsung" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .\-]+" title="Solo letras, números, espacios, punto y guion." required>
+                    </div>
+
+                    <div>
+                        <label for="modeloTel">Modelo:</label>
+                        <input type="text" id="modeloTel" name="modelo" maxlength="100" placeholder="Ej. Galaxy A54" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .+\/\-\(\)]+" title="Solo letras, números, espacios y los símbolos . + / - ( )" required>
+                    </div>
+
+                    <div>
+                        <label for="colorTel">Color:</label>
+                        <input type="text" id="colorTel" name="color" maxlength="40" placeholder="Ej. Negro" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ ]+" title="Solo letras y espacios." required>
+                    </div>
+
+                    <div>
+                        <label for="accesoriosTel">Accesorios que deja (opcional):</label>
+                        <input type="text" id="accesoriosTel" name="accesorios" maxlength="150" placeholder="Ej. Funda y cargador">
+                    </div>
+
+                    <div>
+                        <label for="fallaTel">Falla del teléfono:</label>
+                        <textarea id="fallaTel" name="falla" maxlength="500" rows="3" placeholder="Ej. La pantalla no enciende" required></textarea>
+                    </div>
+
+                    <button type="submit">Enviar solicitud</button>
+                </form>
+            </section>
+
+            <?php endif; ?>
+
+        </main>
+    </body>
+</html>
