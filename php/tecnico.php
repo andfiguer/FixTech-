@@ -346,7 +346,7 @@ foreach ($activas as $fila) {
         <header>
             <h1>Panel del Técnico</h1>
             <nav>
-                <a href="index.php">Administrador</a>
+                <a href="../index.php">Administrador</a>
                 <a href="tecnico.php">Técnico</a>
                 <a href="cliente.php">Cliente</a>
             </nav>
