@@ -57,7 +57,7 @@ try {
         try {
             $token = $entrada['token'] ?? null;
             if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
-                throw new RuntimeException('Recargar la pagina y volver a enviar el formulario');
+                throw new InvalidArgumentException('Recarga la página y vuelve a enviar el formulario.');
             }
                 // Envio el formulario de registro, se lee y quito espacios.
             switch ($entrada['accion'] ?? ''){
@@ -105,12 +105,35 @@ try {
                     break;
 
 
+                case 'eliminar_cliente':
+                    $idCliente = filter_var($entrada['idCliente'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    if ($idCliente === false) {
+                        throw new InvalidArgumentException('El identificador del cliente es inválido.');
+                    }
+
+                    // Un cliente con reparaciones registradas no se elimina: quedaría historial sin dueño.
+                    $revisar = $pdo->prepare('SELECT COUNT(*) FROM reparaciones WHERE id_cliente = ?');
+                    $revisar->execute([$idCliente]);
+                    if ((int) $revisar->fetchColumn() > 0) {
+                        throw new InvalidArgumentException('No se puede eliminar: el cliente tiene reparaciones registradas.');
+                    }
+
+                    $eliminar = $pdo->prepare('DELETE FROM clientes WHERE id_cliente = ?');
+                    $eliminar->execute([$idCliente]);
+
+                    $_SESSION['mensaje'] = $eliminar->rowCount() === 1
+                        ? 'Cliente eliminado correctamente.'
+                        : 'El cliente ya no existe.';
+                    break;
+
                 case 'registrar_tecnico':
                     
                     $nombre = $entrada['nombreTec'] ?? '';
                     $nombre = is_string($nombre) ? trim ($nombre) : '';
                     $apellido = $entrada['apellidoTec'] ?? '';
-                    $apellido = is_string($apellido) ? trim ($nombre) : '';
+                    $apellido = is_string($apellido) ? trim($apellido) : '';
                     $cedula = $entrada['cedulaTec'] ?? '';
                     $cedula = is_string($cedula) ? trim ($cedula): '';
                     $telefono = $entrada['TelefonoTec'] ?? '';
@@ -150,10 +173,13 @@ try {
                     break;
 
                     // Valido que el estado sea mayor o igual a 1
-                    case 'cambiar_estado_tecnico':
+                case 'cambiar_estado_tecnico':
                     $id = filter_var($entrada['id'] ?? '', FILTER_VALIDATE_INT, [
-                        'option' => ['min_range' => 1],
+                        'options' => ['min_range' => 1],
                     ]);
+                    if ($id === false) {
+                        throw new InvalidArgumentException('El identificador del técnico es inválido.');
+                    }
                     $cambiar = $pdo->prepare('UPDATE tecnicos SET activo = 1 - activo WHERE id_tecnico = ?');
                     $cambiar->execute([$id]);
 
@@ -359,6 +385,28 @@ try {
                         : 'La reparación no está en estado Reparado.';
                     break;
 
+                case 'entregar_trueque':
+                    $idReparacion = filter_var($entrada['idReparacion'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    if ($idReparacion === false) {
+                        throw new InvalidArgumentException('El identificador de la reparación es inválido.');
+                    }
+
+                    // El trueque se cierra guardando la fecha de entrega del teléfono nuevo.
+                    // El estado sigue siendo 'Intercambio Aceptado', así NO suma a la ganancia
+                    // (la ganancia solo cuenta las reparaciones en estado 'Entregado').
+                    $entregar = $pdo->prepare(
+                        "UPDATE reparaciones SET fecha_entrega = CURDATE() " .
+                        "WHERE id_reparacion = ? AND estado = 'Intercambio Aceptado' AND fecha_entrega IS NULL"
+                    );
+                    $entregar->execute([$idReparacion]);
+
+                    $_SESSION['mensaje'] = $entregar->rowCount() === 1
+                        ? "El teléfono nuevo de la reparación $idReparacion se marcó como entregado."
+                        : 'La reparación no tiene un cambio pendiente de entrega.';
+                    break;
+
                 case 'eliminar_reparacion':
                     $idReparacion = filter_var($entrada['idReparacion'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
@@ -369,14 +417,26 @@ try {
 
                     // No se eliminan las ya entregadas: quedan como historial
                     // (y servirán para calcular la ganancia).
+                    // Primero se borra el detalle de repuestos (si no, la llave foránea lo impide)
+                    // y después la reparación. Van juntos: o se borran ambos o ninguno.
+                    $pdo->beginTransaction();
+
+                    $borrarDetalle = $pdo->prepare(
+                        'DELETE FROM detalle_reparacion_repuestos WHERE id_reparacion IN ' .
+                        "(SELECT id_reparacion FROM reparaciones WHERE id_reparacion = ? AND estado NOT IN ('Entregado', 'Intercambio Aceptado'))"
+                    );
+                    $borrarDetalle->execute([$idReparacion]);
+
                     $eliminar = $pdo->prepare(
-                        "DELETE FROM reparaciones WHERE id_reparacion = ? AND estado <> 'Entregado'"
+                        "DELETE FROM reparaciones WHERE id_reparacion = ? AND estado NOT IN ('Entregado', 'Intercambio Aceptado')"
                     );
                     $eliminar->execute([$idReparacion]);
 
+                    $pdo->commit();
+
                     $_SESSION['mensaje'] = $eliminar->rowCount() === 1
                         ? 'Reparación eliminada correctamente.'
-                        : 'La reparación no existe o ya fue entregada.';
+                        : 'La reparación no existe o ya no se puede eliminar.';
                     break;
 
                     default:
@@ -387,6 +447,9 @@ try {
 
         
         }catch (InvalidArgumentException $exception){
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack(); // Deshace lo que se alcanzó a guardar
+            }
             http_response_code(422); // Aqui muestro el mensaje de error
             $error = $exception-> getMessage();
         }
@@ -404,8 +467,8 @@ try {
 
     $tecnicos = $pdo->query(
         'SELECT t.id_tecnico, t.nombre, t.apellido, t.cedula, t.telefono, t.especialidad, t.activo, ' .
-        "COALESCE(SUM(r.estado IN ('Reparado', 'Entregado')), 0) AS completas, " .
-        "COALESCE(SUM(r.estado IN ('Asignada', 'Sin Stock', 'Cotizada', 'En Reparación', 'Intercambio Aceptado')), 0) AS pendientes, " .
+        "COALESCE(SUM(r.estado IN ('Reparado', 'Entregado') OR (r.estado = 'Intercambio Aceptado' AND r.fecha_entrega IS NOT NULL)), 0) AS completas, " .
+        "COALESCE(SUM(r.estado IN ('Asignada', 'Sin Stock', 'Cotizada', 'En Reparación') OR (r.estado = 'Intercambio Aceptado' AND r.fecha_entrega IS NULL)), 0) AS pendientes, " .
         "COALESCE(SUM(r.estado = 'Cancelada'), 0) AS canceladas " .
         'FROM tecnicos t ' .
         'LEFT JOIN reparaciones r ON r.id_tecnico = t.id_tecnico ' .
@@ -509,7 +572,7 @@ try {
 
     $resumen = $pdo->query(
     'SELECT ' .
-    "COALESCE(SUM(estado IN ('Asignada', 'Sin Stock', 'Cotizada', 'En Reparación', 'Intercambio Aceptado', 'Reparado')), 0) AS activas, " .
+    "COALESCE(SUM(estado IN ('Asignada', 'Sin Stock', 'Cotizada', 'En Reparación', 'Reparado') OR (estado = 'Intercambio Aceptado' AND fecha_entrega IS NULL)), 0) AS activas, " .
     "COALESCE(SUM(estado = 'Sin Stock' AND id_tecnico IS NOT NULL), 0) AS sin_stock, " .
     "COALESCE(SUM(CASE WHEN estado = 'Entregado' THEN costo_reparacion ELSE 0 END), 0) AS ganancia " .
     'FROM reparaciones'
@@ -517,6 +580,9 @@ try {
 
 } catch (PDOException $exception) {
     // Guardamos el error en log y aquí muestro el mensaje de error
+    if (isset($pdo) && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     http_response_code(500);
     error_log($exception->getMessage());
     $error = 'Falla en la consulta a la base de datos.';
@@ -642,7 +708,19 @@ $productosStockBajo = count(array_filter(
                                 <td><?= escapar($cliente['telefono']) ?></td>
                                 <td><?= (int) ($cliente['ordenes_registradas']) ?></td>
                                 <td><?= (int) ($cliente['ordenes_canceladas']) ?></td>
-                                <td></td> <!-- Botón de acción -->
+                                <td>
+                                    <?php // Solo se puede eliminar un cliente que no tiene reparaciones. ?>
+                                    <?php if ((int) $cliente['ordenes_registradas'] === 0): ?>
+                                        <form action="index.php" method="post" onsubmit="return confirm('¿Eliminar este cliente?');">
+                                            <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                                            <input type="hidden" name="accion" value="eliminar_cliente">
+                                            <input type="hidden" name="idCliente" value="<?= (int) $cliente['id_cliente'] ?>">
+                                            <button type="submit">Eliminar</button>
+                                        </form>
+                                    <?php else: ?>
+                                        -
+                                    <?php endif; ?>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
@@ -1081,8 +1159,18 @@ $productosStockBajo = count(array_filter(
                                         </form>
                                     <?php endif; ?>
 
-                                    <?php // "Eliminar" aparece en todos menos en las ya entregadas. ?>
-                                    <?php if ($reparacion['estado'] !== 'Entregado'): ?>
+                                    <?php // "Entregar teléfono nuevo" cierra un trueque aceptado que aún no se entregó. ?>
+                                    <?php if ($reparacion['estado'] === 'Intercambio Aceptado' && $reparacion['fecha_entrega'] === null): ?>
+                                        <form action="index.php" method="post" onsubmit="return confirm('¿Marcar el teléfono nuevo como entregado?');">
+                                            <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                                            <input type="hidden" name="accion" value="entregar_trueque">
+                                            <input type="hidden" name="idReparacion" value="<?= (int) $reparacion['id_reparacion'] ?>">
+                                            <button type="submit">Entregar teléfono nuevo</button>
+                                        </form>
+                                    <?php endif; ?>
+
+                                    <?php // "Eliminar" no aparece en reparaciones terminadas, con trueque o entregadas. ?>
+                                    <?php if (!in_array($reparacion['estado'], ['Reparado', 'Intercambio Aceptado', 'Entregado'], true)): ?>
                                         <form action="index.php" method="post" onsubmit="return confirm('¿Eliminar esta reparación?');">
                                             <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
                                             <input type="hidden" name="accion" value="eliminar_reparacion">

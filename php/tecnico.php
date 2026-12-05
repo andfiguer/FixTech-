@@ -35,6 +35,18 @@ function mostrar(mixed $valor): string
     return $valor === null ? '' : escapar((string) $valor);
 }
 
+// Muestra guines en campso vacios.
+function Guion(mixed $valor): string
+{
+    $texto = $valor === null ? '' : trim((string) $valor);
+    return $texto === '' ? '-' : escapar($texto);
+}
+
+// Una reparación ya tiene cotización cuando no está en Solicitada, Asignada ni Cancelada.
+function estaCotizada(array $fila): bool
+{
+    return !in_array($fila['estado'], ['Solicitada', 'Asignada', 'Cancelada'], true);
+}
 
 // Muestra un valor como dinero: $0.00
 function dinero(mixed $valor): string
@@ -234,7 +246,7 @@ try {
                     $descontar = $pdo->prepare('UPDATE productos SET stock = stock - ? WHERE id_producto = ? AND stock >= ?');
                     $movimiento = $pdo->prepare(
                         "INSERT INTO movimientos_inventario (id_producto, tipo_movimiento, cantidad, fecha_movimiento, observacion) "
-                        . "VALUES (?, 'Salida/Reparación', ?, CURDATE(), ?)"
+                        . "VALUES (?, 'Reparación', ?, CURDATE(), ?)"
                     );
 
                     foreach ($usados as $usado) {
@@ -440,11 +452,11 @@ foreach ($activas as $fila) {
                                 <td><?= mostrar($fila['falla_reportada']) ?></td>
                                 <td><?= mostrar($fila['estado']) ?></td>
                                 <td><?= mostrar($fila['fecha_ingreso']) ?></td>
-                                <td><?= mostrar($fila['fecha_llegada_repuesto']) ?></td>
-                                <td><?= (int) $fila['duracion_dias'] ?></td>
-                                <td><?= mostrar($fila['entrega_estimada']) ?></td>
-                                <td><?= mostrar($fila['repuestos']) ?></td>
-                                <td><?= dinero($fila['costo_reparacion']) ?></td>
+                                <td><?= estaCotizada($fila) ? Guion($fila['fecha_llegada_repuesto']) : '-' ?></td>
+                                <td><?= estaCotizada($fila) ? (int) $fila['duracion_dias'] : '-' ?></td>
+                                <td><?= estaCotizada($fila) ? Guion($fila['entrega_estimada']) : '-' ?></td>
+                                <td><?= estaCotizada($fila) ? Guion($fila['repuestos']) : '-' ?></td>
+                                <td><?= estaCotizada($fila) ? dinero($fila['costo_reparacion']) : '-' ?></td>
                                 <td>
                                     <?php if ($fila['decision_cliente'] === 'Pendiente' && (int) $fila['aplica_trueque'] === 1): ?>
                                         Esperando decisión del cliente (cambio por teléfono nuevo)
@@ -562,14 +574,14 @@ foreach ($activas as $fila) {
                                 <td><?= mostrar($fila['cliente']) ?></td>
                                 <td><?= mostrar($fila['marca_telefono'] . ' ' . $fila['modelo_telefono_cliente']) ?></td>
                                 <td><?= mostrar($fila['falla_reportada']) ?></td>
-                                <td><?= mostrar($fila['repuestos']) ?></td>
-                                <td><?= mostrar($fila['nota_tecnica']) ?></td>
+                                <td><?= Guion($fila['repuestos']) ?></td>
+                                <td><?= Guion($fila['nota_tecnica']) ?></td>
                                 <td><?= mostrar($fila['estado']) ?></td>
                                 <td><?= mostrar($fila['fecha_ingreso']) ?></td>
-                                <td><?= mostrar($fila['fecha_inicio_real']) ?></td>
-                                <td><?= mostrar($fila['fecha_fin_reparacion']) ?></td>
-                                <td><?= mostrar($fila['fecha_entrega']) ?></td>
-                                <td><?= dinero($fila['costo_reparacion']) ?></td>
+                                <td><?= Guion($fila['fecha_inicio_real']) ?></td>
+                                <td><?= Guion($fila['fecha_fin_reparacion']) ?></td>
+                                <td><?= Guion($fila['fecha_entrega']) ?></td>
+                                <td><?= (float) $fila['costo_reparacion'] > 0 ? dinero($fila['costo_reparacion']) : '-' ?></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>

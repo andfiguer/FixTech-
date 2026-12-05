@@ -36,6 +36,21 @@ function mostrar(mixed $valor): string
 }
 
 
+// Igual que mostrar(), pero si el valor viene vacío o NULL muestra un guion.
+function Guion(mixed $valor): string
+{
+    $texto = $valor === null ? '' : trim((string) $valor);
+    return $texto === '' ? '-' : escapar($texto);
+}
+
+
+// Una reparación ya tiene cotización cuando no está en Solicitada, Asignada ni Cancelada.
+function Estacotizada(array $fila): bool
+{
+    return !in_array($fila['estado'], ['Solicitada', 'Asignada', 'Cancelada'], true);
+}
+
+
 // Muestra un valor como dinero: $0.00
 function dinero(mixed $valor): string
 {
@@ -166,7 +181,7 @@ try {
 
                         $movimiento = $pdo->prepare(
                             "INSERT INTO movimientos_inventario (id_producto, tipo_movimiento, cantidad, fecha_movimiento, observacion) "
-                            . "VALUES (?, 'Salida/Reparación', 1, CURDATE(), ?)"
+                            . "VALUES (?, 'Intercambio', 1, CURDATE(), ?)"
                         );
                         $movimiento->execute([$reparacion['id_telefono_trueque'], 'Intercambio de la reparación #' . $idReparacion]);
 
@@ -384,13 +399,24 @@ try {
                                 <td><?= $fila['tecnico'] === null ? 'Por asignar' : mostrar($fila['tecnico']) ?></td>
                                 <td><?= mostrar($fila['estado']) ?></td>
                                 <td><?= mostrar($fila['fecha_ingreso']) ?></td>
-                                <td><?= mostrar($fila['fecha_llegada_repuesto']) ?></td>
-                                <td><?= in_array($fila['estado'], ['Solicitada', 'Cancelada'], true) ? '' : mostrar($fila['entrega_estimada']) ?></td>
-                                <td><?= mostrar($fila['fecha_entrega']) ?></td>
+                                <td><?= Guion($fila['fecha_llegada_repuesto']) ?></td>
+                                <td><?= Estacotizada($fila) && $fila['estado'] !== 'Intercambio Aceptado' ? Guion($fila['entrega_estimada']) : '-' ?></td>
+                                <td>
+                                    <!-- Entregado o Intercambio Aceptado: fecha real de entrega. Reparado: fecha en que se marcó como reparado. -->
+                                    <?php if (in_array($fila['estado'], ['Entregado', 'Intercambio Aceptado'], true)): ?>
+                                        <?= Guion($fila['fecha_entrega']) ?>
+                                    <?php elseif ($fila['estado'] === 'Reparado'): ?>
+                                        <?= Guion($fila['fecha_fin_reparacion']) ?>
+                                    <?php else: ?>
+                                        -
+                                    <?php endif; ?>
+                                </td>
                                 <td><?= (float) $fila['costo_reparacion'] > 0 ? dinero($fila['costo_reparacion']) : 'Por cotizar' ?></td>
                                 <td>
                                     <?php if ((int) $fila['aplica_trueque'] === 1): ?>
                                         <?= mostrar($fila['telefono_nuevo']) ?> (<?= dinero($fila['precio_nuevo']) ?>)
+                                    <?php else: ?>
+                                        -
                                     <?php endif; ?>
                                 </td>
                                 <td>

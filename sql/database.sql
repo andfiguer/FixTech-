@@ -42,7 +42,7 @@ CREATE TABLE productos (
 CREATE TABLE movimientos_inventario (
     id_movimiento INT AUTO_INCREMENT PRIMARY KEY,
     id_producto INT NOT NULL,
-    tipo_movimiento ENUM('Reabastecido', 'Salida/Reparación', 'Ajuste') NOT NULL,
+    tipo_movimiento ENUM('Reabastecido', 'Reparación', 'Intercambio') NOT NULL,
     cantidad INT NOT NULL,
     fecha_movimiento DATE NOT NULL,
     observacion VARCHAR(200) NULL,
@@ -111,28 +111,28 @@ CREATE TABLE detalle_reparacion_repuestos (
 
  
 INSERT INTO tecnicos (cedula, nombre, apellido, telefono, especialidad) VALUES
-('0923456781', 'Carlos', 'Mendoza', '0998112233', 'Pantallas y Microsoldadura'),
-('0934567892', 'Luis', 'Paredes', '0998223344', 'Baterías, Pines y Software'),
-('0945678903', 'Andrea', 'Silva', '0998334455', 'Placas y Diagnóstico General');
+('0923456781', 'Carlos Roberto', 'Mendoza Espinoza', '0998112233', 'Pantallas y Microsoldadura'),
+('0934567892', 'Leandro Carlos', 'Paredes Talvo', '0998223344', 'Baterías, Pines y Software'),
+('0945678903', 'Andrea Maria', 'Silva Gonzales', '0998334455', 'Placas y Diagnóstico General');
  
  
 INSERT INTO productos (nombre, categoria, subcategoria, color, marca, modelo, ubicacion_fisica, stock, precio) VALUES
-('Pantalla OLED iPhone 13', 'Repuesto', 'Pantalla', 'Negro', 'Apple', 'iPhone 13', 'Vitrina A1', 4, 145.00),
-('Batería Original iPhone 13', 'Repuesto', 'Batería', 'Negro', 'Apple', 'iPhone 13', 'Vitrina A2', 6, 45.00),
-('Pantalla AMOLED Samsung A54', 'Repuesto', 'Pantalla', 'Blanco', 'Samsung', 'Galaxy A54', 'Vitrina B1', 0, 95.00),
-('Pin de Carga Samsung A54', 'Repuesto', 'Conector', 'Blanco', 'Samsung', 'Galaxy A54', 'Vitrina B2', 5, 25.00),
-('iPhone 13 128GB Reacondicionado', 'Telefono', 'Smartphone', 'Negro', 'Apple', 'iPhone 13', 'Caja Fuerte 1', 2, 260.00),
+('Pantalla OLED iPhone 13', 'Repuesto', 'Pantalla', 'Negro', 'Apple', 'iPhone 13', 'Vitrina A1', 3, 145.00),
+('Batería Original iPhone 13', 'Repuesto', 'Batería', 'Negro', 'Apple', 'iPhone 13', 'Vitrina A2', 3, 45.00),
+('Pantalla AMOLED Samsung A54', 'Repuesto', 'Pantalla', 'Blanco', 'Samsung', 'Galaxy A54', 'Vitrina B1', 3, 95.00),
+('Pin de Carga Samsung A54', 'Repuesto', 'Conector', 'Blanco', 'Samsung', 'Galaxy A54', 'Vitrina B2', 3, 25.00),
+('iPhone 13 128GB Reacondicionado', 'Telefono', 'Smartphone', 'Negro', 'Apple', 'iPhone 13', 'Caja Fuerte 1', 3, 260.00),
 ('Samsung Galaxy A54 128GB', 'Telefono', 'Smartphone', 'Blanco', 'Samsung', 'Galaxy A54', 'Caja Fuerte 2', 3, 180.00);
  
  
 INSERT INTO clientes (cedula, nombre, apellido, telefono) VALUES
 ('0912345678', 'María Fernanda', 'López', '0991122334'),
-('0987654321', 'Jorge Luis', 'Castro', '0984455667');
+('0987654321', 'Jorge Luis', 'Castro', '0984455667'),
+('0987654322', 'Sebastian Carlos', 'Castro', '0984455667');
  
  
 
 INSERT INTO reparaciones
 (id_cliente, id_tecnico, marca_telefono, modelo_telefono_cliente, color_telefono, accesorios_incluidos,
  falla_reportada, costo_reparacion, aplica_trueque, id_telefono_trueque, estado, fecha_ingreso) VALUES
-(1, 1,    'Samsung', 'Galaxy A54', 'Blanco', 'Funda', 'Pantalla rota', 100.00, 1, 6,    'Sin Stock',  CURDATE()),
 (2, NULL, 'Apple',   'iPhone 13',  'Negro',  NULL,    'La batería se descarga muy rápido', 0.00, 0, NULL, 'Solicitada', CURDATE());
