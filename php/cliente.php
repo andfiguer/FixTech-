@@ -20,11 +20,13 @@ $estadosCancelables = ['Solicitada', 'Asignada', 'Sin Stock', 'Cotizada'];
 
 
 
+
 // Texto especial a un texto aceptado para HTML
 function escapar(string $texto): string
 {
     return htmlspecialchars($texto, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
+
 
 
 // Muestra cualquier valor de la BD. Si viene NULL muestra vacío.

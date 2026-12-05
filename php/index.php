@@ -8,12 +8,29 @@ $_SESSION['token'] ??= bin2hex(random_bytes(32));
 $mensaje = $_SESSION['mensaje'] ?? '';
 unset($_SESSION['mensaje']);
 
-// Validaciones de consulta si algo falla.
-$error = '';
-$clientes = [];
-$entrada = [];
-$tecnico = [];
+    // Validaciones de consulta si algo falla.
+    $error = '';
+    $clientes = [];
+    $entrada = [];
+    $tecnico = [];
+    $productos = [];
+    $totalProductos = [];  
+    $movimientos = [];
+    $limiteStockBajo = 2; 
+    $solicutudes = [];
+    $tecnicosActivos = [];
 
+    $reparaciones = [];
+    $estadoFiltro = '';
+    $tecnicofiltro = 0;
+    $categoriafiltro = '';
+
+    $resumen = ['activas' => 0, 'sin_stock' => 0, 'ganancia' => 0];
+
+    $estadosValidos = [
+        'Solicitada', 'Asignada', 'Sin Stock', 'Cotizada', 'En Reparación',
+        'Intercambio Aceptado', 'Cancelada', 'Reparado', 'Entregado',
+    ];
 
 
 // Texto especial a un texto aceptado para HTML
@@ -21,6 +38,15 @@ function escapar(string $texto): string
 {
     return htmlspecialchars($texto, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
+
+// Leer texto me permite leer campos del formulario como texto ignorando espacios y si no existe me devuelve vacio.
+function leerTexto(array $entrada, string $campo): string
+{
+    $valor = $entrada[$campo] ?? '';
+    return is_string($valor) ? trim ($valor): '';
+}
+
+
 
 try {
     $pdo = conectar();
@@ -79,9 +105,6 @@ try {
                     break;
 
 
-                     default:
-                        throw new InvalidArgumentException('Acción no valida');
-
                 case 'registrar_tecnico':
                     
                     $nombre = $entrada['nombreTec'] ?? '';
@@ -127,7 +150,7 @@ try {
                     break;
 
                     // Valido que el estado sea mayor o igual a 1
-                case 'cambiar_estado_tecnico':
+                    case 'cambiar_estado_tecnico':
                     $id = filter_var($entrada['id'] ?? '', FILTER_VALIDATE_INT, [
                         'option' => ['min_range' => 1],
                     ]);
@@ -139,13 +162,230 @@ try {
                         ? 'Estado del técnico actualizado.'
                         : 'El técnico ya no existe.';
                     break;
+                case 'registrar_producto':
+                    $nombre = leerTexto($entrada, 'nombreProd');
+                    $categoria = leerTexto($entrada, 'categoriaProd');
+                    $subcategoria = leerTexto($entrada, 'subcategoriaProd');
+                    $marca = leerTexto($entrada, 'MarcaProd');
+                    $modelo = leerTexto($entrada, 'modeloProd');
+                    $color = leerTexto($entrada, 'colorProd');
+                    $ubicacion = leerTexto($entrada, 'ubicacionProd');
+                    $precio = leerTexto($entrada, 'precioProd');
 
+                    // En este punto realice la validacion de la entrada de datos. 
+                     if (!preg_match('/\A[\p{L}\p{M}\p{N} .+\/\-]{1,120}\z/u', $nombre)) {
+                        throw new InvalidArgumentException('El nombre admite letras, números, espacios.');
+                    }
+                    if (!in_array($categoria, ['Repuesto', 'Telefono'], true)) {
+                        throw new InvalidArgumentException('Selecciona una categoría válida.');
+                    }
+                    if (!preg_match('/\A[\p{L}\p{M}\p{N} .+\/\-]{1,80}\z/u', $subcategoria)) {
+                        throw new InvalidArgumentException('La subcategoría admite letras, números, espacios.');
+                    }
+                    if (!preg_match('/\A[\p{L}\p{M}\p{N} .\-]{1,60}\z/u', $marca)) {
+                        throw new InvalidArgumentException('La marca admite letras, números, espacios, punto y guion.');
+                    }
+                    if (!preg_match('/\A[\p{L}\p{M}\p{N} .+\/\-()]{1,100}\z/u', $modelo)) {
+                        throw new InvalidArgumentException('El modelo contiene caracteres no permitidos.');
+                    }
+                    if (!preg_match('/\A[\p{L}\p{M} ]{1,40}\z/u', $color)) {
+                        throw new InvalidArgumentException('El color solo admite letras y espacios.');
+                    }
+                    if (!preg_match('/\A[\p{L}\p{M}\p{N} ]{1,100}\z/u', $ubicacion)) {
+                        throw new InvalidArgumentException('La ubicación solo admite letras, números y espacios.');
+                    }
+                    $stock = filter_var($entrada['stockProd'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 0, 'max_range' => 100000],
+                    ]);
 
-            }
+                    if ($stock === false) {
+                        throw new InvalidArgumentException('Debe ser un entero entre 0 y 100000.');
+                    }
+                    
+                    if (!preg_match('/\A\d{1,8}(?:\.\d{1,2})?\z/', $precio) || (float) $precio < 0.01) {
+                        throw new InvalidArgumentException('El precio debe de ser mayor a 0');
+                    }
+
+                    // Aqui hago que se guarden producto y movimiento. Y si no no se guarda ninguno. 
+                    $pdo->beginTransaction();
+                    $insertar = $pdo->prepare(
+                        'INSERT INTO productos (nombre, categoria, subcategoria, color, marca, modelo, ubicacion_fisica, stock, precio) ' .
+                        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    );
+                    
+                   
+                    $insertar->execute([$nombre, $categoria, $subcategoria, $color, $marca, $modelo, $ubicacion, $stock, $precio]); 
+                    if ($stock > 0) {
+                        $idNuevo = (int) $pdo->lastInsertId(); 
+                        $movimiento = $pdo->prepare(
+                            'INSERT INTO movimientos_inventario (id_producto, tipo_movimiento, cantidad, fecha_movimiento, observacion) ' .
+                            'VALUES (?, ?, ?, CURDATE(), ?)'
+                        );
+                        $movimiento->execute([$idNuevo, 'Reabastecido', $stock, 'Stock inicial']);
+                    }
+                    
+                    $pdo->commit();
+                    $_SESSION['mensaje'] = "El producto $nombre se registró correctamente.";
+                    break;
+
+                case 'reabastecer_stock':
+                    $idProducto = filter_var($entrada['productoStock'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    $cantidad = filter_var($entrada['cantidadStock'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1, 'max_range' => 100000],
+                    ]);
+                    $fechaTexto = leerTexto($entrada, 'fechaStock');
+                    $modoPrueba = isset($entrada['modoPruebaLunes']); 
+
+                    if ($idProducto === false) {
+                        throw new InvalidArgumentException('Selecciona un producto válido.');
+                    }
+                    if ($cantidad === false) {
+                        throw new InvalidArgumentException('La cantidad debe ser un entero entre 1 y 100000.');
+                    }
+
+                    // Convertimos el texto a fecha y confirmamos que sea una fecha real.
+                    $fecha = DateTime::createFromFormat('Y-m-d', $fechaTexto);
+                    if ($fecha === false || $fecha->format('Y-m-d') !== $fechaTexto) {
+                        throw new InvalidArgumentException('La fecha de reposición es inválida.');
+                    }
+
+                    // REGLA DE LOS LUNES: format('N') devuelve 1 para lunes ... 7 para domingo.
+                    // Solo se permite otro día si el modo prueba está marcado.
+                    if ($fecha->format('N') !== '1' && !$modoPrueba) {
+                        throw new InvalidArgumentException('El stock solo se puede reponer los lunes.');
+                    }
+
+                    // Confirmamos que el producto exista y traemos su nombre.
+                    $buscar = $pdo->prepare('SELECT nombre FROM productos WHERE id_producto = ?');
+                    $buscar->execute([$idProducto]);
+                    $nombreProducto = $buscar->fetchColumn(); // devuelve false si no hay fila
+                    if ($nombreProducto === false) {
+                        throw new InvalidArgumentException('El producto seleccionado ya no existe.');
+                    }
+
+                    // Transacción: sumar el stock y registrar el movimiento van juntos.
+                    $pdo->beginTransaction();
+                    $sumar = $pdo->prepare('UPDATE productos SET stock = stock + ? WHERE id_producto = ?');
+                    $sumar->execute([$cantidad, $idProducto]);
+
+                    $movimiento = $pdo->prepare(
+                        'INSERT INTO movimientos_inventario (id_producto, tipo_movimiento, cantidad, fecha_movimiento, observacion) ' .
+                        'VALUES (?, ?, ?, ?, ?)'
+                    );
+                    $movimiento->execute([
+                        $idProducto, 'Reabastecido', $cantidad, $fechaTexto,
+                        $modoPrueba ? 'Reposición en modo prueba' : 'Reposición semanal',
+                    ]);
+                    $pdo->commit();
+
+                    $_SESSION['mensaje'] = "Se agregaron $cantidad unidades a $nombreProducto.";
+                    break;        
+
+                    case 'asignar_tecnico':
+                    // Los nombres idReparacion y tecnicoAsignado.
+                    $idReparacion = filter_var($entrada['idReparacion'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    $idTecnico = filter_var($entrada['tecnicoAsignado'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    if ($idReparacion === false) {
+                        throw new InvalidArgumentException('El identificador de la solicitud es inválido.');
+                    }
+                    if ($idTecnico === false) {
+                        throw new InvalidArgumentException('Selecciona un técnico válido.');
+                    }
+
+                    // El técnico debe existir Y estar activo (activo = 1).
+                    $revisar = $pdo->prepare('SELECT COUNT(*) FROM tecnicos WHERE id_tecnico = ? AND activo = 1');
+                    $revisar->execute([$idTecnico]);
+                    if ((int) $revisar->fetchColumn() === 0) {
+                        throw new InvalidArgumentException('El técnico no existe o está dado de baja.');
+                    }
+
+                    // Solo se asigna si la solicitud sigue en estado 'Solicitada'.
+                    // Así, si otra persona ya la procesó, no se pisa su cambio.
+                    $asignar = $pdo->prepare(
+                        "UPDATE reparaciones SET id_tecnico = ?, estado = 'Asignada' " .
+                        "WHERE id_reparacion = ? AND estado = 'Solicitada'"
+                    );
+                    $asignar->execute([$idTecnico, $idReparacion]);
+
+                    $_SESSION['mensaje'] = $asignar->rowCount() === 1
+                        ? "La solicitud $idReparacion fue asignada al técnico."
+                        : 'La solicitud ya no está pendiente.';
+                    break;
+
+                case 'eliminar_solicitud':
+                    $idReparacion = filter_var($entrada['idReparacion'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    if ($idReparacion === false) {
+                        throw new InvalidArgumentException('El identificador de la solicitud es inválido.');
+                    }
+
+                    // Solo se pueden eliminar solicitudes que aún no se han aceptado.
+                    $eliminar = $pdo->prepare(
+                        "DELETE FROM reparaciones WHERE id_reparacion = ? AND estado = 'Solicitada'"
+                    );
+                    $eliminar->execute([$idReparacion]);
+
+                    $_SESSION['mensaje'] = $eliminar->rowCount() === 1
+                        ? 'Solicitud eliminada correctamente.'
+                        : 'La solicitud ya no existe o ya fue aceptada.';
+                    break;
+                           
+                
+                case 'marcar_entregado':
+                    $idReparacion = filter_var($entrada['idReparacion'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    if ($idReparacion === false) {
+                        throw new InvalidArgumentException('El identificador de la reparación es inválido.');
+                    }
+
+                    // Solo se puede entregar un equipo que ya está 'Reparado'.
+                    // CURDATE() guarda la fecha de hoy como fecha de entrega.
+                    $entregar = $pdo->prepare(
+                        "UPDATE reparaciones SET estado = 'Entregado', fecha_entrega = CURDATE() " .
+                        "WHERE id_reparacion = ? AND estado = 'Reparado'"
+                    );
+                    $entregar->execute([$idReparacion]);
+
+                    $_SESSION['mensaje'] = $entregar->rowCount() === 1
+                        ? "La reparación $idReparacion se marcó como entregada."
+                        : 'La reparación no está en estado Reparado.';
+                    break;
+
+                case 'eliminar_reparacion':
+                    $idReparacion = filter_var($entrada['idReparacion'] ?? '', FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]);
+                    if ($idReparacion === false) {
+                        throw new InvalidArgumentException('El identificador de la reparación es inválido.');
+                    }
+
+                    // No se eliminan las ya entregadas: quedan como historial
+                    // (y servirán para calcular la ganancia).
+                    $eliminar = $pdo->prepare(
+                        "DELETE FROM reparaciones WHERE id_reparacion = ? AND estado <> 'Entregado'"
+                    );
+                    $eliminar->execute([$idReparacion]);
+
+                    $_SESSION['mensaje'] = $eliminar->rowCount() === 1
+                        ? 'Reparación eliminada correctamente.'
+                        : 'La reparación no existe o ya fue entregada.';
+                    break;
+
+                    default:
+                        throw new InvalidArgumentException('Acción no valida');
+                    }
             header('Location: index.php', true, 303);
             exit;
 
-
+        
         }catch (InvalidArgumentException $exception){
             http_response_code(422); // Aqui muestro el mensaje de error
             $error = $exception-> getMessage();
@@ -171,7 +411,110 @@ try {
         'LEFT JOIN reparaciones r ON r.id_tecnico = t.id_tecnico ' .
         'GROUP BY t.id_tecnico ORDER BY t.id_tecnico'
     )->fetchAll();
+
+
+    // Solo aceptamos los dos valores válidos; cualquier otra cosa se ignora.
+    $categoriaFiltro = $_GET['categoria'] ?? '';
+    if (!in_array($categoriaFiltro, ['Repuesto', 'Telefono'], true)) {
+        $categoriaFiltro = '';
+    }
+
+    $columnasProducto = 'id_producto, nombre, categoria, subcategoria, color, marca, modelo, ubicacion_fisica, stock, precio';
+    if ($categoriaFiltro === '') {
+        $productos = $pdo->query("SELECT $columnasProducto FROM productos ORDER BY id_producto")
+        ->fetchAll();
+    } else {
+        $consulta = $pdo->prepare("SELECT $columnasProducto FROM productos WHERE categoria = ? ORDER BY id_producto");
+        $consulta->execute([$categoriaFiltro]);
+        $productos = $consulta->fetchAll();
+    }
+
+    // Mostrar todos los productos
+    $todosProductos = $pdo->query(
+        'SELECT id_producto, nombre, stock FROM productos ORDER BY nombre'
+    )->fetchAll();
+
+    // Muestro 5 ultimos movimientos recientes. 
+    $movimientos = $pdo->query(
+        'SELECT m.id_movimiento, m.id_producto, p.nombre, m.tipo_movimiento, m.cantidad, ' .
+        'm.fecha_movimiento, m.observacion ' .
+        'FROM movimientos_inventario m ' .
+        'JOIN productos p ON p.id_producto = m.id_producto ' .
+        'ORDER BY m.id_movimiento DESC LIMIT 5'
+    )->fetchAll();
+
+    // Solicitudes pendientes, con el nombre del cliente (JOIN con clientes).
+    $solicitudes = $pdo->query(
+        'SELECT r.id_reparacion, c.nombre, c.apellido, r.marca_telefono, ' .
+        'r.modelo_telefono_cliente, r.color_telefono, r.accesorios_incluidos, ' .
+        'r.falla_reportada, r.fecha_ingreso ' .
+        'FROM reparaciones r ' .
+        'JOIN clientes c ON c.id_cliente = r.id_cliente ' .
+        "WHERE r.estado = 'Solicitada' " .
+        'ORDER BY r.id_reparacion'
+    )->fetchAll();
+
+    // Del arreglo $tecnicos que ya cargamos, nos quedamos solo con los activos.
+    $tecnicosActivos = array_filter(
+        $tecnicos,
+        static fn(array $tecnico): bool => (int) $tecnico['activo'] === 1
+    );     
     
+     $estadoFiltro = $_GET['estado'] ?? '';
+    if (!in_array($estadoFiltro, $estadosValidos, true)) {
+        $estadoFiltro = '';
+    }
+    $tecnicoFiltro = filter_var($_GET['tecnico'] ?? '', FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1],
+    ]);
+    if ($tecnicoFiltro === false) {
+        $tecnicoFiltro = 0;
+    }
+
+    // 2) Armamos el WHERE solo con los filtros que el usuario eligió.
+    //    Las condiciones usan ? y los valores van aparte, en $parametros.
+    $condiciones = [];
+    $parametros = [];
+    if ($estadoFiltro !== '') {
+        $condiciones[] = 'r.estado = ?';
+        $parametros[] = $estadoFiltro;
+    }
+    if ($tecnicoFiltro > 0) {
+        $condiciones[] = 'r.id_tecnico = ?';
+        $parametros[] = $tecnicoFiltro;
+    }
+    // implode une las condiciones con AND. Si no hay ninguna, no hay WHERE.
+    $where = $condiciones ? 'WHERE ' . implode(' AND ', $condiciones) : '';
+
+    // 3) Consulta principal. Los repuestos van en una subconsulta que los junta
+    //    en un solo texto (GROUP_CONCAT), para no repetir la fila de la reparación.
+    $consulta = $pdo->prepare(
+        'SELECT r.id_reparacion, c.nombre, c.apellido, r.marca_telefono, ' .
+        'r.modelo_telefono_cliente, r.color_telefono, r.falla_reportada, ' .
+        't.nombre AS tecnico_nombre, t.apellido AS tecnico_apellido, ' .
+        'r.nota_tecnica, r.aplica_trueque, r.decision_cliente, r.estado, ' .
+        'r.fecha_ingreso, r.duracion_dias, r.fecha_fin_reparacion, r.fecha_entrega, ' .
+        'r.costo_reparacion, ' .
+        "(SELECT GROUP_CONCAT(CONCAT(p.nombre, ' x', d.cantidad) SEPARATOR ', ') " .
+        'FROM detalle_reparacion_repuestos d ' .
+        'JOIN productos p ON p.id_producto = d.id_producto ' .
+        'WHERE d.id_reparacion = r.id_reparacion) AS repuestos ' .
+        'FROM reparaciones r ' .
+        'JOIN clientes c ON c.id_cliente = r.id_cliente ' .
+        'LEFT JOIN tecnicos t ON t.id_tecnico = r.id_tecnico ' .
+        $where . ' ORDER BY r.id_reparacion DESC'
+    );
+    $consulta->execute($parametros);
+    $reparaciones = $consulta->fetchAll();
+
+    $resumen = $pdo->query(
+    'SELECT ' .
+    "COALESCE(SUM(estado IN ('Asignada', 'Sin Stock', 'Cotizada', 'En Reparación', 'Intercambio Aceptado', 'Reparado')), 0) AS activas, " .
+    "COALESCE(SUM(estado = 'Sin Stock' AND id_tecnico IS NOT NULL), 0) AS sin_stock, " .
+    "COALESCE(SUM(CASE WHEN estado = 'Entregado' THEN costo_reparacion ELSE 0 END), 0) AS ganancia " .
+    'FROM reparaciones'
+)->fetch();
+
 } catch (PDOException $exception) {
     // Guardamos el error en log y aquí muestro el mensaje de error
     http_response_code(500);
@@ -181,7 +524,15 @@ try {
 
 // [Aquí cuento los clientes para mostrar en el resumen]
 $totaldeClientes = count($clientes);
+    // Muestro los productos que tiene bajo stock
+$productosStockBajo = count(array_filter(
+    $todosProductos,
+    static fn(array $producto): bool => (int) $producto['stock'] <= $limiteStockBajo
+));
+
 ?>
+
+
 
 <!DOCTYPE html>
 <html lang="es">
@@ -212,15 +563,15 @@ $totaldeClientes = count($clientes);
                 <h2>Resumen rápido</h2>
                 <div>
                     <h3>Órdenes activas</h3>
-                    <p id="resumenOrdenesActivas">0</p>
+                    <p id="resumenOrdenesActivas"><?= (int) $resumen['activas'] ?></p>
                 </div>
                 <div>
                     <h3>Equipos sin stock de repuesto</h3>
-                    <p id="resumenSinStock">0</p>
+                    <p id="resumenSinStock"><?= (int) $resumen['sin_stock'] ?></p>
                 </div>
                 <div>
                     <h3>Productos con stock bajo</h3>
-                    <p id="resumenStockBajo">0</p>
+                    <p id="resumenStockBajo"><?= $productosStockBajo ?></p>
                 </div>
                 <div>
                     <h3>Cantidad de clientes</h3>
@@ -228,7 +579,7 @@ $totaldeClientes = count($clientes);
                 </div>
                 <div>
                     <h3>Ganancia total</h3>
-                    <p id="resumenGanancia">$0.00</p>
+                    <p id="resumenGanancia">$<?= escapar(number_format((float) $resumen['ganancia'], 2)) ?></p>
                 </div>
             </section>
 
@@ -401,33 +752,45 @@ $totaldeClientes = count($clientes);
                         </tr>
                     </thead>
                     <tbody id="tablaReparaciones">
-                        <!-- Ejemplo de cómo será cada fila (se genera luego con PHP):
-                        <tr>
-                            <td>1</td>
-                            <td>María López</td>
-                            <td>Samsung</td>
-                            <td>Galaxy A54</td>
-                            <td>Blanco</td>
-                            <td>Funda</td>
-                            <td>Pantalla rota</td>
-                            <td>2026-12-03</td>
-                            <td>
-                                <form action="index.php" method="post">
-                                    <input type="hidden" name="idReparacion" value="1">
-                                    <select name="tecnicoAsignado" required>
-                                        <option value="">Selecciona técnico</option>
-                                    </select>
-                                    <button type="submit" name="accion" value="asignar">Asignar y aceptar</button>
-                                </form>
-                            </td>
-                            <td>
-                                <form action="index.php" method="post">
-                                    <input type="hidden" name="idReparacion" value="1">
-                                    <button type="submit" name="accion" value="eliminar">Eliminar</button>
-                                </form>
-                            </td>
-                        </tr>
-                        -->
+                        <?php if (!$solicitudes && $error === ''): ?>
+                            <tr><td colspan="10">No hay solicitudes pendientes de revisión.</td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($solicitudes as $solicitud): ?>
+                            <tr>
+                                <td><?= (int) $solicitud['id_reparacion'] ?></td>
+                                <td><?= escapar($solicitud['nombre'] . ' ' . $solicitud['apellido']) ?></td>
+                                <td><?= escapar($solicitud['marca_telefono']) ?></td>
+                                <td><?= escapar($solicitud['modelo_telefono_cliente']) ?></td>
+                                <td><?= escapar($solicitud['color_telefono']) ?></td>
+                                <td><?= escapar((string) $solicitud['accesorios_incluidos']) ?></td>
+                                <td><?= escapar($solicitud['falla_reportada']) ?></td>
+                                <td><?= escapar($solicitud['fecha_ingreso']) ?></td>
+                                <td>
+                                    <form action="index.php" method="post">
+                                        <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                                        <input type="hidden" name="accion" value="asignar_tecnico">
+                                        <input type="hidden" name="idReparacion" value="<?= (int) $solicitud['id_reparacion'] ?>">
+                                        <select name="tecnicoAsignado" required>
+                                            <option value="">Selecciona técnico</option>
+                                            <?php foreach ($tecnicosActivos as $tecnico): ?>
+                                                <option value="<?= (int) $tecnico['id_tecnico'] ?>">
+                                                    <?= escapar($tecnico['nombre'] . ' ' . $tecnico['apellido']) ?> - <?= escapar($tecnico['especialidad']) ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <button type="submit">Asignar y aceptar</button>
+                                    </form>
+                                </td>
+                                <td>
+                                    <form action="index.php" method="post" onsubmit="return confirm('¿Eliminar esta solicitud?');">
+                                        <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                                        <input type="hidden" name="accion" value="eliminar_solicitud">
+                                        <input type="hidden" name="idReparacion" value="<?= (int) $solicitud['id_reparacion'] ?>">
+                                        <button type="submit">Eliminar</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
                     </tbody>
                 </table>
             </section>
@@ -435,6 +798,9 @@ $totaldeClientes = count($clientes);
             <section>
                 <h2>Agregar nuevo producto</h2>
                 <form action="index.php" method="post">
+
+                    <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                    <input type="hidden" name="accion" value="registrar_producto">       
                     <div>
                         <label for="nombreProd">Nombre del producto:</label>
                         <input type="text" id="nombreProd" name="nombreProd" maxlength="120" placeholder="Ej. Pantalla OLED iPhone 13" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .+\/\-]+" title="Solo letras, números, espacios y los símbolos . + / -" required>
@@ -491,10 +857,19 @@ $totaldeClientes = count($clientes);
             <section>
                 <h2>Reabastecimiento de Stock</h2>
                 <form action="index.php" method="post">
+
+                    <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                    <input type="hidden" name="accion" value="reabastecer_stock">
+
                     <div>
                         <label for="productoStock">Producto:</label>
                         <select id="productoStock" name="productoStock" required>
                             <option value="">Selecciona un producto</option>
+                            <?php foreach ($todosProductos as $producto): ?>
+                                <option value="<?= (int) $producto['id_producto'] ?>">
+                                    <?= escapar($producto['nombre']) ?> (stock: <?= (int) $producto['stock'] ?>)
+                                </option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
 
@@ -534,7 +909,22 @@ $totaldeClientes = count($clientes);
                             <th>Observación</th>
                         </tr>
                     </thead>
-                    <tbody id="tablaMovimientos"></tbody>
+                    <tbody id="tablaMovimientos">
+                        <?php if (!$movimientos && $error === ''): ?>
+                            <tr><td colspan="7">Todavía no hay movimientos de inventario.</td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($movimientos as $movimiento): ?>
+                            <tr>
+                                <td><?= (int) $movimiento['id_movimiento'] ?></td>
+                                <td><?= (int) $movimiento['id_producto'] ?></td>
+                                <td><?= escapar($movimiento['nombre']) ?></td>
+                                <td><?= escapar($movimiento['tipo_movimiento']) ?></td>
+                                <td><?= (int) $movimiento['cantidad'] ?></td>
+                                <td><?= escapar($movimiento['fecha_movimiento']) ?></td>
+                                <td><?= escapar((string) $movimiento['observacion']) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
                 </table>
             </section>
 
@@ -546,8 +936,8 @@ $totaldeClientes = count($clientes);
                     <label for="filtroCategoria">Categoría:</label>
                     <select id="filtroCategoria" name="categoria">
                         <option value="">Todas</option>
-                        <option value="Repuesto">Repuesto</option>
-                        <option value="Telefono">Teléfono</option>
+                        <option value="Repuesto" <?= $categoriaFiltro === 'Repuesto' ? 'selected' : '' ?>>Repuesto</option>
+                        <option value="Telefono" <?= $categoriaFiltro === 'Telefono' ? 'selected' : '' ?>>Teléfono</option>
                     </select>
                     <button type="submit">Filtrar</button>
                     <a href="index.php">Limpiar filtro</a>
@@ -569,7 +959,29 @@ $totaldeClientes = count($clientes);
                             <th>Acciones</th>
                         </tr>
                     </thead>
-                    <tbody id="tablaProductos"></tbody>
+                    <tbody id="tablaProductos">
+                        <?php if (!$productos && $error === ''): ?>
+                            <tr><td colspan="11">No hay productos para mostrar.</td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($productos as $producto): ?>
+                            <tr>
+                                <td><?= (int) $producto['id_producto'] ?></td>
+                                <td><?= escapar($producto['categoria']) ?></td>
+                                <td><?= escapar($producto['nombre']) ?></td>
+                                <td><?= escapar($producto['subcategoria']) ?></td>
+                                <td><?= escapar($producto['marca']) ?></td>
+                                <td><?= escapar($producto['modelo']) ?></td>
+                                <td><?= escapar($producto['color']) ?></td>
+                                <td>
+                                    <?= (int) $producto['stock'] ?>
+                                    <?= (int) $producto['stock'] <= $limiteStockBajo ? '(Stock bajo)' : '' ?>
+                                </td>
+                                <td><?= escapar($producto['ubicacion_fisica']) ?></td>
+                                <td>$<?= escapar(number_format((float) $producto['precio'], 2)) ?></td>
+                                <td></td> <!-- Acciones (editar o eliminar) quedan para después -->
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
                 </table>
             </section>
 
@@ -582,15 +994,11 @@ $totaldeClientes = count($clientes);
                         <label for="filtroEstado">Estado:</label>
                         <select id="filtroEstado" name="estado">
                             <option value="">Todos</option>
-                            <option value="Solicitada">Solicitada</option>
-                            <option value="Asignada">Asignada</option>
-                            <option value="Sin Stock">Sin Stock</option>
-                            <option value="Cotizada">Cotizada</option>
-                            <option value="En Reparación">En Reparación</option>
-                            <option value="Intercambio Aceptado">Intercambio Aceptado</option>
-                            <option value="Cancelada">Cancelada</option>
-                            <option value="Reparado">Reparado</option>
-                            <option value="Entregado">Entregado</option>
+                            <?php foreach ($estadosValidos as $estado): ?>
+                                <option value="<?= escapar($estado) ?>" <?= $estadoFiltro === $estado ? 'selected' : '' ?>>
+                                    <?= escapar($estado) ?>
+                                </option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
 
@@ -598,6 +1006,11 @@ $totaldeClientes = count($clientes);
                         <label for="filtroTecnico">Técnico:</label>
                         <select id="filtroTecnico" name="tecnico">
                             <option value="">Todos</option>
+                            <?php foreach ($tecnicos as $tecnico): ?>
+                                <option value="<?= (int) $tecnico['id_tecnico'] ?>" <?= $tecnicoFiltro === (int) $tecnico['id_tecnico'] ? 'selected' : '' ?>>
+                                    <?= escapar($tecnico['nombre'] . ' ' . $tecnico['apellido']) ?>
+                                </option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
 
@@ -628,13 +1041,61 @@ $totaldeClientes = count($clientes);
                         </tr>
                     </thead>
                     <tbody id="tablahistorialReparaciones">
-                        <!-- Acciones por fila (se genera luego con PHP):
-                            - "Marcar entregado": solo cuando el estado sea Reparado
-                            - "Eliminar" -->
+                        <?php if (!$reparaciones && $error === ''): ?>
+                            <tr><td colspan="17">No hay reparaciones para mostrar.</td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($reparaciones as $reparacion): ?>
+                            <tr>
+                                <td><?= (int) $reparacion['id_reparacion'] ?></td>
+                                <td><?= escapar($reparacion['nombre'] . ' ' . $reparacion['apellido']) ?></td>
+                                <td><?= escapar($reparacion['marca_telefono']) ?></td>
+                                <td><?= escapar($reparacion['modelo_telefono_cliente']) ?></td>
+                                <td><?= escapar($reparacion['color_telefono']) ?></td>
+                                <td><?= escapar($reparacion['falla_reportada']) ?></td>
+                                <td>
+                                    <?= $reparacion['tecnico_nombre'] === null
+                                        ? 'Sin asignar'
+                                        : escapar($reparacion['tecnico_nombre'] . ' ' . $reparacion['tecnico_apellido']) ?>
+                                </td>
+                                <td><?= escapar((string) ($reparacion['repuestos'] ?? '-')) ?></td>
+                                <td><?= escapar((string) ($reparacion['nota_tecnica'] ?? '-')) ?></td>
+                                <td>
+                                    <?= (int) $reparacion['aplica_trueque'] === 1
+                                        ? 'Aplica (' . escapar($reparacion['decision_cliente']) . ')'
+                                        : 'No aplica' ?>
+                                </td>
+                                <td><?= escapar($reparacion['estado']) ?></td>
+                                <td><?= escapar($reparacion['fecha_ingreso']) ?></td>
+                                <td><?= (int) $reparacion['duracion_dias'] ?></td>
+                                <td><?= escapar((string) ($reparacion['fecha_fin_reparacion'] ?? '-')) ?></td>
+                                <td><?= escapar((string) ($reparacion['fecha_entrega'] ?? '-')) ?></td>
+                                <td>$<?= escapar(number_format((float) $reparacion['costo_reparacion'], 2)) ?></td>
+                                <td>
+                                    <?php // "Marcar entregado" solo aparece cuando el estado es Reparado. ?>
+                                    <?php if ($reparacion['estado'] === 'Reparado'): ?>
+                                        <form action="index.php" method="post">
+                                            <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                                            <input type="hidden" name="accion" value="marcar_entregado">
+                                            <input type="hidden" name="idReparacion" value="<?= (int) $reparacion['id_reparacion'] ?>">
+                                            <button type="submit">Marcar entregado</button>
+                                        </form>
+                                    <?php endif; ?>
+
+                                    <?php // "Eliminar" aparece en todos menos en las ya entregadas. ?>
+                                    <?php if ($reparacion['estado'] !== 'Entregado'): ?>
+                                        <form action="index.php" method="post" onsubmit="return confirm('¿Eliminar esta reparación?');">
+                                            <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                                            <input type="hidden" name="accion" value="eliminar_reparacion">
+                                            <input type="hidden" name="idReparacion" value="<?= (int) $reparacion['id_reparacion'] ?>">
+                                            <button type="submit">Eliminar</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
                     </tbody>
                 </table>
             </section>
-
         </main>
     </body>
 </html>
