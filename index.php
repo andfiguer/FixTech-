@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require __DIR__ . '/conexion.php';
+require __DIR__ . '/php/conexion.php';
 
 session_start();
 $_SESSION['token'] ??= bin2hex(random_bytes(32));
@@ -546,8 +546,8 @@ $productosStockBajo = count(array_filter(
             <h1>Panel de Administrador</h1>
             <nav>
                 <a href="index.php">Administrador</a>
-                <a href="tecnico.php">Técnico</a>
-                <a href="cliente.php">Cliente</a>
+                <a href="php/tecnico.php">Técnico</a>
+                <a href="php/cliente.php">Cliente</a>
             </nav>
         </header>
 
