@@ -14,6 +14,7 @@ $error = '';
 $entrada = [];
 $cedula = '';
 $cliente = null;
+$listaClientes = [];
 $reparaciones = [];
 $oferta = null;
 $estadosCancelables = ['Solicitada', 'Asignada', 'Sin Stock', 'Cotizada'];
@@ -235,6 +236,11 @@ try {
         $cedula = is_string($_GET['cedula'] ?? null) ? trim($_GET['cedula']) : '';
     }
 
+    // Clientes para el selector: se eligen por nombre, la cédula viaja escondida como valor.
+    $listaClientes = $pdo->query(
+        'SELECT cedula, nombre, apellido FROM clientes ORDER BY nombre, apellido'
+    )->fetchAll();
+
     // Si hay cédula, busco al cliente y sus reparaciones.
     if (preg_match('/\A\d{10}\z/', $cedula)) {
         $consulta = $pdo->prepare('SELECT id_cliente, cedula, nombre, apellido, telefono FROM clientes WHERE cedula = ?');
@@ -338,9 +344,16 @@ try {
             <section>
                 <h2>Consultar mis reparaciones</h2>
                 <form action="cliente.php" method="get">
-                    <label for="cedulaConsulta">Cédula:</label>
-                    <input type="text" id="cedulaConsulta" name="cedula" value="<?= escapar($cedula) ?>" maxlength="10" placeholder="Ej. 0912345678" pattern="[0-9]{10}" title="Debe contener exactamente 10 dígitos numéricos." inputmode="numeric" required>
-                    <button type="submit">Consultar</button>
+                    <label for="clienteElegido">Cliente:</label>
+                    <select id="clienteElegido" name="cedula" required>
+                        <option value="">Selecciona cliente</option>
+                        <?php foreach ($listaClientes as $opcion): ?>
+                            <option value="<?= escapar($opcion['cedula']) ?>" <?= $opcion['cedula'] === $cedula ? 'selected' : '' ?>>
+                                <?= escapar($opcion['nombre'] . ' ' . $opcion['apellido']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button type="submit">Ver mis reparaciones</button>
                 </form>
             </section>
 

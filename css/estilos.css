@@ -1,0 +1,337 @@
+/* =========================================================
+   FIXTECH - Hoja de estilos compartida
+   La usan index.php (administrador), php/tecnico.php y php/cliente.php
+   ========================================================= */
+
+
+/* ---------- Estilos generales de toda la página ---------- */
+body {
+    font-family: Arial, sans-serif;
+    margin: 0;
+    padding: 20px;
+    min-height: 100vh;
+    box-sizing: border-box;
+    color: #1d3557;
+    /* fondo con degradado animado (igual que en clase) */
+    background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+    background-size: 300% 300%;
+    animation: fondoAnimado 10s ease infinite;
+}
+
+
+/* ---------- Animaciones (keyframes) ---------- */
+
+/* mueve el degradado del fondo de un lado a otro */
+@keyframes fondoAnimado {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
+/* las tarjetas aparecen subiendo desde abajo */
+@keyframes aparecer {
+    from { opacity: 0; transform: translateY(30px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* los mensajes aparecen deslizándose desde la izquierda */
+@keyframes mostrarResultado {
+    from { opacity: 0; transform: translateX(-15px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+
+/* ---------- Encabezado y menú ---------- */
+
+/* encabezado centrado con el título de cada panel */
+header {
+    text-align: center;
+    margin-bottom: 25px;
+    animation: aparecer 0.8s ease;
+}
+
+/* título principal en blanco porque el fondo es oscuro */
+h1 {
+    color: white;
+    margin: 10px 0 20px 0;
+}
+
+/* menú: cada enlace es un botón redondeado */
+nav a {
+    display: inline-block;
+    margin: 5px;
+    padding: 10px 22px;
+    color: white;
+    text-decoration: none;
+    font-weight: bold;
+    border: 2px solid white;
+    border-radius: 25px;
+    transition: all 0.3s ease;
+}
+
+/* al pasar el mouse el enlace se rellena de blanco */
+nav a:hover {
+    background-color: white;
+    color: #1d3557;
+}
+
+
+/* ---------- Contenedor principal ---------- */
+
+/* centra todo el contenido con un ancho máximo */
+main {
+    max-width: 1200px;
+    margin: 0 auto;
+}
+
+/* cada sección es una tarjeta blanca (como .contenedor de clase) */
+section {
+    background-color: white;
+    padding: 25px;
+    margin-bottom: 25px;
+    border-radius: 10px;
+    box-shadow: 0 15px 40px rgba(0, 0, 0, 0.35);
+    overflow-x: auto; /* si la tabla es muy ancha aparece la barra horizontal */
+    animation: aparecer 0.8s ease;
+    transition: box-shadow 0.3s ease;
+}
+
+/* la sombra de la tarjeta crece cuando el mouse está encima */
+section:hover {
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+/* títulos de cada sección con una línea debajo */
+h2 {
+    color: #1d3557;
+    margin-top: 0;
+    padding-bottom: 8px;
+    border-bottom: 3px solid #457b9d;
+}
+
+
+/* ---------- Tarjetas de resumen ---------- */
+
+/* los div que están directo dentro de una sección son las tarjetas
+   del resumen (Órdenes activas, Clientes, Ganancia, etc.) */
+section > div {
+    display: inline-block;
+    min-width: 170px;
+    margin: 8px;
+    padding: 15px;
+    text-align: center;
+    vertical-align: top;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #1d3557, #457b9d);
+    color: white;
+    box-shadow: 0 5px 15px rgba(29, 53, 87, 0.25);
+    transition: transform 0.3s ease;
+}
+
+/* la tarjeta sube un poco con el mouse encima */
+section > div:hover {
+    transform: translateY(-5px);
+}
+
+/* nombre del dato en la tarjeta */
+section > div h3 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: normal;
+}
+
+/* número grande de la tarjeta */
+section > div p {
+    margin: 8px 0 0 0;
+    font-size: 26px;
+    font-weight: bold;
+}
+
+
+/* ---------- Formularios ---------- */
+
+/* cada campo del formulario va dentro de un div */
+form div {
+    margin-bottom: 12px;
+}
+
+/* etiquetas de los campos */
+label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: bold;
+}
+
+/* cajas de texto, listas desplegables y áreas de texto */
+input,
+select,
+textarea {
+    width: 100%;
+    padding: 8px;
+    margin-bottom: 5px;
+    border: 1px solid #cccccc;
+    border-radius: 5px;
+    box-sizing: border-box;
+    font-family: Arial, sans-serif;
+    font-size: 14px;
+    transition: all 0.3s ease;
+}
+
+/* la casilla de "modo prueba" no ocupa todo el ancho */
+input[type="checkbox"] {
+    width: auto;
+    margin-right: 8px;
+}
+
+/* efecto cuando se selecciona una caja de texto */
+input:focus,
+select:focus,
+textarea:focus {
+    outline: none;
+    border-color: #457b9d;
+    box-shadow: 0 0 0 4px rgba(69, 123, 157, 0.15);
+    transform: scale(1.02);
+}
+
+
+/* ---------- Botones ---------- */
+
+/* botones con degradado (igual que el botón de calcular de clase) */
+button {
+    padding: 12px 22px;
+    margin-top: 10px;
+    background: linear-gradient(135deg, #1d3557, #457b9d);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    box-shadow: 0 5px 15px rgba(29, 53, 87, 0.25);
+}
+
+/* cambia el degradado, sube y crece la sombra con el mouse encima */
+button:hover {
+    background: linear-gradient(135deg, #457b9d, #1d3557);
+    transform: translateY(-3px);
+    box-shadow: 0 8px 20px rgba(29, 53, 87, 0.4);
+}
+
+/* efecto al presionar el botón */
+button:active {
+    transform: scale(0.97);
+}
+
+/* enlaces "Limpiar filtro" dentro de los formularios */
+form a {
+    display: inline-block;
+    margin-left: 10px;
+    color: #457b9d;
+    font-weight: bold;
+}
+
+
+/* ---------- Tablas ---------- */
+
+table {
+    width: 100%;
+    border-collapse: collapse; /* une los bordes de las celdas */
+    margin-top: 15px;
+    font-size: 14px;
+}
+
+/* encabezado de la tabla con el color principal */
+th {
+    background-color: #1d3557;
+    color: white;
+    padding: 10px;
+    text-align: left;
+}
+
+/* celdas con borde y espacio interno (tabla cuadriculada) */
+td {
+    padding: 8px 10px;
+    border: 1px solid #dddddd;
+    vertical-align: top;
+}
+
+/* filas pares de otro color para leer mejor */
+tbody tr:nth-child(even) {
+    background-color: #f1f6f9;
+}
+
+/* la fila se resalta al pasar el mouse */
+tbody tr:hover {
+    background-color: #e8f5e9;
+}
+
+/* dentro de la tabla los campos y botones son más pequeños */
+td select {
+    margin-bottom: 0;
+}
+
+td button {
+    padding: 6px 12px;
+    margin: 3px 0;
+    font-size: 13px;
+}
+
+
+/* ---------- Mensajes ---------- */
+
+/* mensajes del administrador (éxito o error) en una caja verde */
+main > p {
+    padding: 15px;
+    margin: 0 0 25px 0;
+    border-radius: 5px;
+    background-color: #e8f5e9;
+    font-weight: bold;
+    animation: mostrarResultado 0.5s ease;
+}
+
+
+/* ---------- Pop up (mensaje emergente) ---------- */
+
+/* ventana emergente centrada en la pantalla */
+dialog {
+    position: fixed;
+    top: 30%;
+    left: 0;
+    right: 0;
+    z-index: 10;
+    width: 450px;
+    max-width: 90%;
+    margin: 0 auto;
+    padding: 25px;
+    border: none;
+    border-radius: 10px;
+    background-color: white;
+    /* la sombra enorme oscurece todo lo que está detrás del pop up */
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+    animation: aparecer 0.5s ease;
+}
+
+/* título del pop up */
+dialog h3 {
+    margin-top: 0;
+    color: #1d3557;
+}
+
+/* texto del pop up */
+dialog p {
+    margin-bottom: 15px;
+    animation: mostrarResultado 0.5s ease;
+}
+
+/* cuando el pop up es un error, el texto va en rojo */
+dialog p[role="alert"] {
+    color: #c62828;
+    font-weight: bold;
+}
+
+/* los botones del pop up van uno al lado del otro */
+dialog form {
+    display: inline-block;
+    margin-right: 8px;
+}
