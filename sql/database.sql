@@ -42,7 +42,7 @@ CREATE TABLE productos (
 CREATE TABLE movimientos_inventario (
     id_movimiento INT AUTO_INCREMENT PRIMARY KEY,
     id_producto INT NOT NULL,
-    tipo_movimiento ENUM('Reabastecido', 'Reparación', 'Intercambio') NOT NULL,
+    tipo_movimiento ENUM('Reabastecido', 'Reparación', 'Venta Teléfono') NOT NULL,
     cantidad INT NOT NULL,
     fecha_movimiento DATE NOT NULL,
     observacion VARCHAR(200) NULL,
@@ -62,16 +62,16 @@ CREATE TABLE reparaciones (
     falla_reportada TEXT NOT NULL,
     nota_tecnica TEXT NULL,
     costo_reparacion DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
-    aplica_trueque TINYINT(1) NOT NULL DEFAULT 0, 
-    id_telefono_trueque INT NULL,                 
-    decision_cliente ENUM('Pendiente', 'Reparar', 'Trueque') NOT NULL DEFAULT 'Pendiente',
+    aplica_oferta_telefono TINYINT(1) NOT NULL DEFAULT 0, 
+    id_telefono_ofrecido INT NULL,                 
+    decision_cliente ENUM('Pendiente', 'Reparar', 'Telefono Nuevo') NOT NULL DEFAULT 'Pendiente',
     estado ENUM(
         'Solicitada',
         'Asignada',
         'Sin Stock',
         'Cotizada',
         'En Reparación',
-        'Intercambio Aceptado',
+        'Teléfono Aceptado',
         'Cancelada',
         'Reparado',
         'Entregado'
@@ -88,7 +88,7 @@ CREATE TABLE reparaciones (
         ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_rep_tecnico FOREIGN KEY (id_tecnico) REFERENCES tecnicos(id_tecnico)
         ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT fk_rep_tel_trueque FOREIGN KEY (id_telefono_trueque) REFERENCES productos(id_producto)
+    CONSTRAINT fk_rep_tel_ofrecido FOREIGN KEY (id_telefono_ofrecido) REFERENCES productos(id_producto)
         ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB;
  
@@ -134,5 +134,5 @@ INSERT INTO clientes (cedula, nombre, apellido, telefono) VALUES
 
 INSERT INTO reparaciones
 (id_cliente, id_tecnico, marca_telefono, modelo_telefono_cliente, color_telefono, accesorios_incluidos,
- falla_reportada, costo_reparacion, aplica_trueque, id_telefono_trueque, estado, fecha_ingreso) VALUES
+ falla_reportada, costo_reparacion, aplica_oferta_telefono, id_telefono_ofrecido, estado, fecha_ingreso) VALUES
 (2, NULL, 'Apple',   'iPhone 13',  'Negro',  NULL,    'La batería se descarga muy rápido', 0.00, 0, NULL, 'Solicitada', CURDATE());

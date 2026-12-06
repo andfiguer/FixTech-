@@ -8,6 +8,7 @@ session_start();
 $_SESSION['token'] ??= bin2hex(random_bytes(32));
 $mensaje = $_SESSION['mensaje'] ?? '';
 unset($_SESSION['mensaje']);
+$sinStock = null; // reparación en espera de repuesto (se llena más abajo)
 
 // Variables que usa el HTML. Si algo falla, quedan vacías.
 $error = '';
@@ -17,6 +18,7 @@ $cliente = null;
 $listaClientes = [];
 $reparaciones = [];
 $oferta = null;
+$catalogo = []; // marcas con sus modelos, tomados de los productos del inventario
 $estadosCancelables = ['Solicitada', 'Asignada', 'Sin Stock', 'Cotizada'];
 
 
@@ -123,12 +125,24 @@ try {
                     $accesorios = leerTexto($entrada, 'accesorios');
                     $falla = leerTexto($entrada, 'falla');
 
-                    if (!preg_match('/\A[\p{L}\p{M}0-9 .\-]{1,60}\z/u', $marca)) {
-                        throw new InvalidArgumentException('La marca solo admite letras, números, espacios, punto y guion.');
+                    if (!preg_match('/\A[\p{L}\p{M}\p{N} ]{1,60}\z/u', $marca)) {
+                        throw new InvalidArgumentException('La marca solo admite letras, números y espacios, sin caracteres especiales.');
                     }
-                    if (!preg_match('/\A[\p{L}\p{M}0-9 .+\/\-()]{1,100}\z/u', $modelo)) {
-                        throw new InvalidArgumentException('El modelo solo admite letras, números, espacios y los símbolos . + / - ( )');
+                    if (!preg_match('/\A[\p{L}\p{M}\p{N} ]{1,100}\z/u', $modelo)) {
+                        throw new InvalidArgumentException('El modelo solo admite letras, números y espacios, sin caracteres especiales.');
                     }
+
+                    // Se acepta cualquier marca y modelo. Si ya existen en el inventario se guardan
+                    // tal como están allí (para que la oferta de teléfono coincida siempre);
+                    // si no existen, se guardan como los escribió el cliente.
+                    $trabajamos = $pdo->prepare('SELECT marca, modelo FROM productos WHERE marca = ? AND modelo = ? LIMIT 1');
+                    $trabajamos->execute([$marca, $modelo]);
+                    $conocido = $trabajamos->fetch();
+                    if ($conocido) {
+                        $marca = $conocido['marca'];
+                        $modelo = $conocido['modelo'];
+                    }
+
                     if (!preg_match('/\A[\p{L}\p{M} ]{1,40}\z/u', $color)) {
                         throw new InvalidArgumentException('El color solo admite letras y espacios.');
                     }
@@ -159,8 +173,8 @@ try {
                     }
                     $reparacion = buscarReparacion($pdo, $idReparacion, $idCliente);
 
-                    if ($reparacion['estado'] !== 'Cotizada' || (int) $reparacion['aplica_trueque'] !== 1 || $reparacion['decision_cliente'] !== 'Pendiente') {
-                        throw new InvalidArgumentException('Esta reparación no tiene una oferta de cambio pendiente.');
+                    if ($reparacion['estado'] !== 'Cotizada' || (int) $reparacion['aplica_oferta_telefono'] !== 1 || $reparacion['decision_cliente'] !== 'Pendiente') {
+                        throw new InvalidArgumentException('Esta reparación no tiene una oferta de teléfono pendiente.');
                     }
 
                     $decision = $entrada['decision'] ?? '';
@@ -170,30 +184,30 @@ try {
                         $cambiar->execute([$idReparacion]);
                         $_SESSION['mensaje'] = 'Elegiste reparar tu teléfono. El técnico continuará con la reparación.';
 
-                    } elseif ($decision === 'Trueque') {
+                    } elseif ($decision === 'Telefono Nuevo') {
                         // Se entrega el teléfono nuevo: se da de baja del inventario.
                         $pdo->beginTransaction();
 
                         $descontar = $pdo->prepare('UPDATE productos SET stock = stock - 1 WHERE id_producto = ? AND stock >= 1');
-                        $descontar->execute([$reparacion['id_telefono_trueque']]);
+                        $descontar->execute([$reparacion['id_telefono_ofrecido']]);
                         if ($descontar->rowCount() !== 1) {
                             throw new InvalidArgumentException('El teléfono nuevo ya no tiene stock. Elige reparar o vuelve más tarde.');
                         }
 
                         $movimiento = $pdo->prepare(
                             "INSERT INTO movimientos_inventario (id_producto, tipo_movimiento, cantidad, fecha_movimiento, observacion) "
-                            . "VALUES (?, 'Intercambio', 1, CURDATE(), ?)"
+                            . "VALUES (?, 'Venta Teléfono', 1, CURDATE(), ?)"
                         );
-                        $movimiento->execute([$reparacion['id_telefono_trueque'], 'Intercambio de la reparación #' . $idReparacion]);
+                        $movimiento->execute([$reparacion['id_telefono_ofrecido'], 'Teléfono nuevo de la reparación #' . $idReparacion]);
 
-                        $cambiar = $pdo->prepare("UPDATE reparaciones SET decision_cliente = 'Trueque', estado = 'Intercambio Aceptado' WHERE id_reparacion = ?");
+                        $cambiar = $pdo->prepare("UPDATE reparaciones SET decision_cliente = 'Telefono Nuevo', estado = 'Teléfono Aceptado' WHERE id_reparacion = ?");
                         $cambiar->execute([$idReparacion]);
 
                         $pdo->commit();
-                        $_SESSION['mensaje'] = 'Aceptaste el cambio por un teléfono nuevo. Acércate a retirarlo.';
+                        $_SESSION['mensaje'] = 'Aceptaste el teléfono nuevo. Acércate a retirarlo.';
 
                     } else {
-                        throw new InvalidArgumentException('Elige reparar o cambiar el teléfono.');
+                        throw new InvalidArgumentException('Elige reparar o aceptar el teléfono nuevo.');
                     }
                     break;
 
@@ -241,6 +255,12 @@ try {
         'SELECT cedula, nombre, apellido FROM clientes ORDER BY nombre, apellido'
     )->fetchAll();
 
+    // Marcas y modelos con los que trabajamos: salen del inventario, así que si el administrador
+    // agrega una marca o modelo nuevo aparece solo en el formulario del cliente.
+    foreach ($pdo->query('SELECT DISTINCT marca, modelo FROM productos ORDER BY marca, modelo')->fetchAll() as $fila) {
+        $catalogo[$fila['marca']][] = $fila['modelo'];
+    }
+
     // Si hay cédula, busco al cliente y sus reparaciones.
     if (preg_match('/\A\d{10}\z/', $cedula)) {
         $consulta = $pdo->prepare('SELECT id_cliente, cedula, nombre, apellido, telefono FROM clientes WHERE cedula = ?');
@@ -257,21 +277,29 @@ try {
     if ($cliente !== null) {
         $consulta = $pdo->prepare(
             "SELECT r.id_reparacion, r.marca_telefono, r.modelo_telefono_cliente, r.color_telefono, r.falla_reportada, "
-            . "r.costo_reparacion, r.aplica_trueque, r.decision_cliente, r.estado, r.fecha_ingreso, r.fecha_llegada_repuesto, "
+            . "CASE WHEN r.estado = 'Teléfono Aceptado' AND r.fecha_entrega IS NOT NULL THEN COALESCE(p.precio, r.costo_reparacion) ELSE r.costo_reparacion END AS costo_reparacion, r.aplica_oferta_telefono, r.decision_cliente, r.estado, r.fecha_ingreso, r.fecha_llegada_repuesto, "
             . "r.duracion_dias, r.fecha_fin_reparacion, r.fecha_entrega, "
             . "DATE_ADD(COALESCE(r.fecha_inicio_real, r.fecha_llegada_repuesto, r.fecha_ingreso), INTERVAL r.duracion_dias DAY) AS entrega_estimada, "
             . "CONCAT(t.nombre, ' ', t.apellido) AS tecnico, p.nombre AS telefono_nuevo, p.precio AS precio_nuevo "
             . 'FROM reparaciones r '
             . 'LEFT JOIN tecnicos t ON t.id_tecnico = r.id_tecnico '
-            . 'LEFT JOIN productos p ON p.id_producto = r.id_telefono_trueque '
+            . 'LEFT JOIN productos p ON p.id_producto = r.id_telefono_ofrecido '
             . 'WHERE r.id_cliente = ? ORDER BY r.id_reparacion DESC'
         );
         $consulta->execute([$cliente['id_cliente']]);
         $reparaciones = $consulta->fetchAll();
 
-        // La primera oferta de cambio pendiente se muestra en un pop up.
+        // Reparación en espera de repuesto con fecha de llegada: se le pregunta una vez por sesión si continúa.
         foreach ($reparaciones as $fila) {
-            if ($oferta === null && $fila['estado'] === 'Cotizada' && (int) $fila['aplica_trueque'] === 1 && $fila['decision_cliente'] === 'Pendiente') {
+            if ($sinStock === null && $fila['estado'] === 'Sin Stock' && $fila['fecha_llegada_repuesto'] !== null
+                && empty($_SESSION['aviso_sin_stock'][(int) $fila['id_reparacion']])) {
+                $sinStock = $fila;
+            }
+        }
+
+        // La primera oferta de teléfono pendiente se muestra en un pop up.
+        foreach ($reparaciones as $fila) {
+            if ($oferta === null && $fila['estado'] === 'Cotizada' && (int) $fila['aplica_oferta_telefono'] === 1 && $fila['decision_cliente'] === 'Pendiente') {
                 $oferta = $fila;
             }
         }
@@ -317,6 +345,28 @@ try {
                     </form>
                 </dialog>
 
+            <!-- Pop up de reparación en espera: el técnico ya revisó el equipo y falta el repuesto -->
+            <?php elseif ($sinStock !== null): ?>
+                <?php $_SESSION['aviso_sin_stock'][(int) $sinStock['id_reparacion']] = true; // solo se muestra una vez por sesión ?>
+                <dialog id="popupSinStock" open>
+                    <h3>Repuesto en espera</h3>
+                    <p role="status">
+                        Tu <?= mostrar($sinStock['marca_telefono'] . ' ' . $sinStock['modelo_telefono_cliente']) ?> (reparación #<?= (int) $sinStock['id_reparacion'] ?>)
+                        necesita un repuesto que no tenemos por ahora. Llega el <?= mostrar($sinStock['fecha_llegada_repuesto']) ?>.
+                        ¿Deseas esperar?
+                    </p>
+                    <form method="dialog">
+                        <button type="submit">Continuar reparación</button>
+                    </form>
+                    <form action="cliente.php" method="post">
+                        <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
+                        <input type="hidden" name="accion" value="cancelar">
+                        <input type="hidden" name="cedula" value="<?= escapar($cedula) ?>">
+                        <input type="hidden" name="id_reparacion" value="<?= (int) $sinStock['id_reparacion'] ?>">
+                        <button type="submit">Cancelar reparación</button>
+                    </form>
+                </dialog>
+
             <!-- Pop up de la oferta: la reparación cuesta más del 50% del teléfono nuevo -->
             <?php elseif ($oferta !== null): ?>
                 <dialog id="popupOferta" open>
@@ -331,7 +381,7 @@ try {
                         <input type="hidden" name="accion" value="decidir">
                         <input type="hidden" name="cedula" value="<?= escapar($cedula) ?>">
                         <input type="hidden" name="id_reparacion" value="<?= (int) $oferta['id_reparacion'] ?>">
-                        <button type="submit" name="decision" value="Trueque">Aceptar teléfono nuevo</button>
+                        <button type="submit" name="decision" value="Telefono Nuevo">Aceptar teléfono nuevo</button>
                         <button type="submit" name="decision" value="Reparar">Prefiero reparar</button>
                     </form>
                     <form method="dialog">
@@ -413,10 +463,10 @@ try {
                                 <td><?= mostrar($fila['estado']) ?></td>
                                 <td><?= mostrar($fila['fecha_ingreso']) ?></td>
                                 <td><?= Guion($fila['fecha_llegada_repuesto']) ?></td>
-                                <td><?= Estacotizada($fila) && $fila['estado'] !== 'Intercambio Aceptado' ? Guion($fila['entrega_estimada']) : '-' ?></td>
+                                <td><?= Estacotizada($fila) && (float) $fila['costo_reparacion'] > 0 && $fila['estado'] !== 'Teléfono Aceptado' ? Guion($fila['entrega_estimada']) : '-' ?></td>
                                 <td>
-                                    <!-- Entregado o Intercambio Aceptado: fecha real de entrega. Reparado: fecha en que se marcó como reparado. -->
-                                    <?php if (in_array($fila['estado'], ['Entregado', 'Intercambio Aceptado'], true)): ?>
+                                    <!-- Entregado o Teléfono Aceptado: fecha real de entrega. Reparado: fecha en que se marcó como reparado. -->
+                                    <?php if (in_array($fila['estado'], ['Entregado', 'Teléfono Aceptado'], true)): ?>
                                         <?= Guion($fila['fecha_entrega']) ?>
                                     <?php elseif ($fila['estado'] === 'Reparado'): ?>
                                         <?= Guion($fila['fecha_fin_reparacion']) ?>
@@ -426,25 +476,25 @@ try {
                                 </td>
                                 <td><?= (float) $fila['costo_reparacion'] > 0 ? dinero($fila['costo_reparacion']) : 'Por cotizar' ?></td>
                                 <td>
-                                    <?php if ((int) $fila['aplica_trueque'] === 1): ?>
+                                    <?php if ((int) $fila['aplica_oferta_telefono'] === 1): ?>
                                         <?= mostrar($fila['telefono_nuevo']) ?> (<?= dinero($fila['precio_nuevo']) ?>)
                                     <?php else: ?>
                                         -
                                     <?php endif; ?>
                                 </td>
                                 <td>
-                                    <?php if ($fila['estado'] === 'Cotizada' && (int) $fila['aplica_trueque'] === 1 && $fila['decision_cliente'] === 'Pendiente'): ?>
+                                    <?php if ($fila['estado'] === 'Cotizada' && (int) $fila['aplica_oferta_telefono'] === 1 && $fila['decision_cliente'] === 'Pendiente'): ?>
                                         <form action="cliente.php" method="post">
                                             <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
                                             <input type="hidden" name="accion" value="decidir">
                                             <input type="hidden" name="cedula" value="<?= escapar($cedula) ?>">
                                             <input type="hidden" name="id_reparacion" value="<?= (int) $fila['id_reparacion'] ?>">
-                                            <button type="submit" name="decision" value="Trueque">Aceptar teléfono nuevo</button>
+                                            <button type="submit" name="decision" value="Telefono Nuevo">Aceptar teléfono nuevo</button>
                                             <button type="submit" name="decision" value="Reparar">Reparar</button>
                                         </form>
                                     <?php endif; ?>
                                     <?php if (in_array($fila['estado'], $estadosCancelables, true)): ?>
-                                        <form action="cliente.php" method="post" onsubmit="return confirm('¿Desea cancelar esta reparación?');">
+                                        <form action="cliente.php" method="post" data-confirmar="¿Desea cancelar esta reparación?">
                                             <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
                                             <input type="hidden" name="accion" value="cancelar">
                                             <input type="hidden" name="cedula" value="<?= escapar($cedula) ?>">
@@ -462,6 +512,7 @@ try {
 
             <section>
                 <h2>Solicitar reparación</h2>
+                <p>Recibimos cualquier marca y modelo. Un técnico revisará tu equipo y, si hace falta esperar un repuesto, te avisaremos la fecha de llegada.</p>
                 <form action="cliente.php" method="post">
                     <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
                     <input type="hidden" name="accion" value="solicitar">
@@ -469,12 +520,18 @@ try {
 
                     <div>
                         <label for="marcaTel">Marca:</label>
-                        <input type="text" id="marcaTel" name="marca" maxlength="60" placeholder="Ej. Samsung" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .\-]+" title="Solo letras, números, espacios, punto y guion." required>
+                        <input type="text" id="marcaTel" name="marca" list="listaMarcas" maxlength="60" placeholder="Ej. Samsung" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 ]+" title="Solo letras, números y espacios." autocomplete="off" required>
+                        <datalist id="listaMarcas">
+                            <?php foreach (array_keys($catalogo) as $marcaCatalogo): ?>
+                                <option value="<?= escapar((string) $marcaCatalogo) ?>"></option>
+                            <?php endforeach; ?>
+                        </datalist>
                     </div>
 
                     <div>
                         <label for="modeloTel">Modelo:</label>
-                        <input type="text" id="modeloTel" name="modelo" maxlength="100" placeholder="Ej. Galaxy A54" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 .+\/\-\(\)]+" title="Solo letras, números, espacios y los símbolos . + / - ( )" required>
+                        <input type="text" id="modeloTel" name="modelo" list="listaModelos" maxlength="100" placeholder="Ej. Galaxy A54" pattern="[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9 ]+" title="Solo letras, números y espacios." autocomplete="off" required>
+                        <datalist id="listaModelos"></datalist>
                     </div>
 
                     <div>
@@ -494,10 +551,75 @@ try {
 
                     <button type="submit">Enviar solicitud</button>
                 </form>
+                <!-- Filtro marca -> modelo: los modelos de cada marca salen del inventario -->
+                <script>
+                    (function () {
+                        var catalogo = <?= json_encode($catalogo, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+                        var marca = document.getElementById('marcaTel');
+                        var modelo = document.getElementById('modeloTel'); // se escribe libremente
+
+                        var lista = document.getElementById('listaModelos');
+
+                        // Sugiere los modelos de la marca escrita; el cliente puede escribir otro distinto.
+                        function sugerir() {
+                            var clave = Object.keys(catalogo).find(function (m) {
+                                return m.toLowerCase() === marca.value.trim().toLowerCase();
+                            });
+                            lista.innerHTML = '';
+                            (catalogo[clave] || []).forEach(function (nombre) {
+                                var opcion = document.createElement('option');
+                                opcion.value = nombre;
+                                lista.appendChild(opcion);
+                            });
+                        }
+                        marca.addEventListener('input', sugerir);
+                    })();
+                </script>
             </section>
 
             <?php endif; ?>
 
         </main>
+        <!-- Pop up de confirmación (reemplaza el cuadro del navegador) -->
+        <dialog id="popupConfirmar">
+            <h3>Confirmar</h3>
+            <p id="popupConfirmarTexto"></p>
+            <form method="dialog">
+                <button type="submit" value="si">Sí, cancelar</button>
+                <button type="submit" value="no">No, volver</button>
+            </form>
+        </dialog>
+
+        <script>
+            // Los formularios con data-confirmar piden confirmación en el pop up antes de enviarse.
+            (function () {
+                var dialogo = document.getElementById('popupConfirmar');
+                var texto = document.getElementById('popupConfirmarTexto');
+                var pendiente = null;
+
+                document.querySelectorAll('form[data-confirmar]').forEach(function (formulario) {
+                    formulario.addEventListener('submit', function (evento) {
+                        evento.preventDefault();
+                        if (typeof dialogo.showModal !== 'function') {
+                            // Navegador sin <dialog>: se usa la confirmación básica.
+                            if (window.confirm(formulario.dataset.confirmar)) { formulario.submit(); }
+                            return;
+                        }
+                        pendiente = formulario;
+                        texto.textContent = formulario.dataset.confirmar;
+                        dialogo.showModal();
+                    });
+                });
+
+                dialogo.addEventListener('close', function () {
+                    // Solo se envía si se pulsó el botón de confirmar (Esc o Cancelar no envían).
+                    if (dialogo.returnValue === 'si' && pendiente) {
+                        pendiente.submit();
+                    }
+                    pendiente = null;
+                    dialogo.returnValue = '';
+                });
+            })();
+        </script>
     </body>
 </html>
