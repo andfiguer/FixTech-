@@ -1,40 +1,56 @@
 <?php
+
 declare(strict_types=1);
 date_default_timezone_set('America/Guayaquil');
+
+// Comentarios hechos por nuestra auditoria personal (Andy y Jeremy). Para nuestro proyecto de XAMMP - PHP 
 
 $esLunes = date('N') === '1';
 //$esLunes = true;
 require __DIR__ . '/php/conexion.php';
 
-session_start();
-$_SESSION['token'] ??= bin2hex(random_bytes(32));
+session_start();  // 
+$_SESSION['token'] ??= bin2hex(random_bytes(32)); 
 $mensaje = $_SESSION['mensaje'] ?? '';
 unset($_SESSION['mensaje']);
 
-    // Validaciones de consulta si algo falla.
-        $error = '';
-        $clientes = [];
-        $entrada = [];
-        $tecnicos = [];
-        $productos = [];
-        $todosProductos = [];  
+
+    // Variables 
+        $error = ''; // Mi mensaje de error 
+        $entrada = [];     // Aqui nuestros datos entran 
+        $todosProductos = [];  // Aqui todos los productos
+        $stockbajo = 2;  // limite de stock
+       	
+        $tecnicosactivos = []; 
+
+        // Nuestras tablas en el HTML
         $movimientos = [];
-        $limiteStockBajo = 2; 
-       	$solicitudes = [];
-        $tecnicosActivos = [];
+        $productos = [];
+        
 
-        $reparaciones = [];
-        $estadoFiltro = '';
-        $tecnicoFiltro = 0;
-        $categoriaFiltro = '';
+        // lista reparacion, solicitudes y tecnicos.
+        $reparaciones = [];   // Aqui lo que hago es una lista de todas mis reparaciones. 
+        $clientes = [];
+        $tecnicos = [];
+        $solicitudes = [];
 
+        // Filtros estados, tenico, categoria: 
+        $estadofiltro = '';   
+        $tecnicofiltro = 0;    
+        $categoriafiltro = '';
+        
+
+        // Valores defecto de resumen
     $resumen = ['activas' => 0, 'sin_stock' => 0, 'ganancia' => 0];
 
+        // Aqui estan todos nuestro estados de proyecto
     $estadosValidos = [
         'Solicitada', 'Asignada', 'Sin Stock', 'Cotizada', 'En Reparación',
         'Teléfono Aceptado', 'Cancelada', 'Reparado', 'Entregado',
     ];
 
+
+    // Funciones auxiliares en cuestiones de texto y utf
 
 // Texto especial a un texto aceptado para HTML
 function escapar(string $texto): string
@@ -54,18 +70,26 @@ function leerTexto(array $entrada, string $campo): string
 try {
     $pdo = conectar();
 
+    
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $entrada = $_POST; // Guardar los campos de formulario
 
         try {
             $token = $entrada['token'] ?? null;
+
+            // 
             if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
                 throw new InvalidArgumentException('Recarga la página y vuelve a enviar el formulario.');
             }
-                // Envio el formulario de registro, se lee y quito espacios.
+
+            
             switch ($entrada['accion'] ?? ''){
+                
+
+                // Esta case me permite registrar cliente con sus cuatro campos.
+                // quita espacios con trim y is_string para campo '' por defecto.
                 case 'registrar_cliente':
-                    // Aqui registro el cliente en la BD Nombre,apellido,Cedula y telefono
+                    
 
                     $nombre = $entrada['NombreCliente'] ?? '';
                     $nombre = is_string($nombre) ? trim($nombre) : '';
@@ -76,7 +100,9 @@ try {
                     $telefono = $entrada['TelefonoCliente'] ?? '';
                     $telefono = is_string($telefono) ? trim($telefono) : '';
 
-                    // Aqui valido mis campos de cliente
+
+
+                    // Aqui valido mis campos de cliente por ejemplo nombre, apellido , cedula y telefono.
                     if (!preg_match('/\A[\p{L}\p{M} ]{1,80}\z/u', $nombre)) {
                         throw new InvalidArgumentException('Escribe los nombres con espaciado y sin caracteres especiales');
                     }
@@ -90,47 +116,67 @@ try {
                         throw new InvalidArgumentException('El teléfono debe tener exactamente 10 dígitos.');
                     }
 
+
+
                     // Validar cedula no repetida.
+                    // lo que hace es que ? reempleza el valor del arreglo con su consulta SQL SELECT COUNT
+                    // en simples pasos existe toma todas las cedulas y las compara uno por una.
                     $existe = $pdo-> prepare('SELECT COUNT(*) FROM clientes WHERE cedula = ?');
                     $existe-> execute([$cedula]);
                     if ((int) $existe->fetchColumn() > 0) {
                         throw new InvalidArgumentException('Ya existe el cliente');
                     }
 
-                    // Guardo en la BD. 
+
+                    // Guardo el cliente en la BD. 
                     $insertar = $pdo->prepare(
                         'INSERT INTO clientes (cedula, nombre, apellido, telefono) VALUES (?, ?, ?, ?)' // Los ? son los valores en mi arreglo
                     );
+                        // Y los inserto. 
                     $insertar->execute([$cedula, $nombre, $apellido, $telefono]);
 
-                    // Mensaje
+                    // Mensaje de exito
                     $_SESSION['mensaje'] = "El cliente $nombre $apellido se registro exitosamente.";
                     break;
 
 
+                  
+                  // Este case eliminar_cliente nos sirve para elimianr los cliente teninedo en cuenta la siguiente condicion:   
+                
                 case 'eliminar_cliente':
+                    
+                    // Aqui valimso que el ID buscado sea entero y mayor y devulve falso para buscar que sea ValDido
                     $idCliente = filter_var($entrada['idCliente'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
                     ]);
+
                     if ($idCliente === false) {
                         throw new InvalidArgumentException('El identificador del cliente es inválido.');
                     }
 
-                    // Un cliente con reparaciones registradas no se elimina: quedaría historial sin dueño.
+                    // Un cliente con reparaciones registradas no se elimina para que los registors
+                  //no se queden sin duseño
+                   
+                  // este select me revisa todos las reparaciones que contenga el cliente
                     $revisar = $pdo->prepare('SELECT COUNT(*) FROM reparaciones WHERE id_cliente = ?');
                     $revisar->execute([$idCliente]);
+                   
                     if ((int) $revisar->fetchColumn() > 0) {
                         throw new InvalidArgumentException('No se puede eliminar: el cliente tiene reparaciones registradas.');
                     }
 
+                    // Aqui es un DELETE ya que  busca la cedula del cliente y la elimina de la bae de datos. 
                     $eliminar = $pdo->prepare('DELETE FROM clientes WHERE id_cliente = ?');
                     $eliminar->execute([$idCliente]);
 
+                    //  Si el delet me arrojo un uno con rowCount me indica que el cliente fue eliminado y si no el cleite
+                    // ya no existia
                     $_SESSION['mensaje'] = $eliminar->rowCount() === 1
                         ? 'Cliente eliminado correctamente.'
                         : 'El cliente ya no existe.';
                     break;
 
+                // Mis caso que registrar cliente solo que con datos extras como espacilaidad "espacialTec"    
                 case 'registrar_tecnico':
                     
                     $nombre = $entrada['nombreTec'] ?? '';
@@ -153,36 +199,47 @@ try {
                     if (!preg_match('/\A\d{10}\z/', $cedula)) {
                         throw new InvalidArgumentException('La cédula debe tener exactamente 10 dígitos.');
                     }
+
                     if (!preg_match('/\A\d{10}\z/', $telefono)) {
                         throw new InvalidArgumentException('El teléfono debe tener exactamente 10 dígitos.');
                     }
-                    // La especialidad admite letras, espacios y comas (hasta 100 caracteres).
+
+                    // La especialidad admite letras, espacios y comas.
                     if (!preg_match('/\A[\p{L}\p{M} ,]{1,100}\z/u', $especialidad)) {
                         throw new InvalidArgumentException('La especialidad solo admite letras, espacios y comas');
                     }
 
+
+                    // lo mismo validamos que exita
                     $existe = $pdo-> prepare('SELECT COUNT(*) FROM tecnicos WHERE cedula = ?');
                     $existe-> execute([$cedula]);
                     if ((int) $existe->fetchColumn() > 0) {
                         throw new InvalidArgumentException('Ya existe el tecnico');
                     }
                     
+                    // insertamos
                     $insertar = $pdo->prepare(
                         'INSERT INTO tecnicos (cedula, nombre, apellido, telefono, especialidad) VALUES (?, ?, ?, ?, ?)' // Los ? son los valores en mi arreglo
                     );
                     $insertar->execute([$cedula, $nombre, $apellido, $telefono, $especialidad]);
                     
+                    // mensaje exitoso. 
                     $_SESSION['mensaje'] = "El técnico $nombre $apellido se registro correctamente.";
                     break;
+
 
                     // Valido que el estado sea mayor o igual a 1
                 case 'cambiar_estado_tecnico':
                     $id = filter_var($entrada['id'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
-                    ]);
+                    ]);  // valida que todos los ID sea mayor o igual a 1 
+
+                    // Buscamo eon el intificador es  si es valido
                     if ($id === false) {
                         throw new InvalidArgumentException('El identificador del técnico es inválido.');
                     }
+
+                    // Hacmeos la parte de SQL de insertar con UPDATE para cambiar solo el estado. (estado activo)
                     $cambiar = $pdo->prepare('UPDATE tecnicos SET activo = 1 - activo WHERE id_tecnico = ?');
                     $cambiar->execute([$id]);
 
@@ -191,6 +248,10 @@ try {
                         ? 'Estado del técnico actualizado.'
                         : 'El técnico ya no existe.';
                     break;
+
+
+
+                // Lo mismo que regitrar cliente y tecnico
                 case 'registrar_producto':
                     $nombre = leerTexto($entrada, 'nombreProd');
                     $categoria = leerTexto($entrada, 'categoriaProd');
@@ -227,6 +288,7 @@ try {
                         'options' => ['min_range' => 0, 'max_range' => 100000],
                     ]);
 
+                    
                     if ($stock === false) {
                         throw new InvalidArgumentException('Debe ser un entero entre 0 y 100000.');
                     }
@@ -235,59 +297,71 @@ try {
                         throw new InvalidArgumentException('El precio debe de ser mayor a 0');
                     }
 
-                    // Aqui hago que se guarden producto y movimiento. Y si no no se guarda ninguno. 
-                    $pdo->beginTransaction();
+                    // Aqui lo que hacmeos es guardar el producto y el movieminto junto con beginTrsanction para que 
+                        // se guarde los dos o ninguno.
+                    $pdo->beginTransaction();   // inicia la transaccion
                     $insertar = $pdo->prepare(
                         'INSERT INTO productos (nombre, categoria, subcategoria, color, marca, modelo, ubicacion_fisica, stock, precio) ' .
                         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
                     );
                     
-                   
                     $insertar->execute([$nombre, $categoria, $subcategoria, $color, $marca, $modelo, $ubicacion, $stock, $precio]); 
+
+                    // Solo se genera el movimiento si el stock desde sql es mayor a 0 si no lo ignora 
                     if ($stock > 0) {
-                        $idNuevo = (int) $pdo->lastInsertId(); 
+                        $idNuevo = (int) $pdo->lastInsertId(); //idde nuevo moviemito.
                         $movimiento = $pdo->prepare(
                             'INSERT INTO movimientos_inventario (id_producto, tipo_movimiento, cantidad, fecha_movimiento, observacion) ' .
                             'VALUES (?, ?, ?, CURDATE(), ?)'
                         );
                         
-                        $movimiento->execute([$idNuevo, 'Reabastecido', $stock, 'Stock inicial']);
+                        $movimiento->execute([$idNuevo, 'Reabastecido', $stock, 'Stock inicial']); // Esto es del estado Reabastecido/en inicial
                     }
                     
-                    $pdo->commit();
+                    $pdo->commit(); // comit para guarar los cambios. es decir termina la transaccion
                     $_SESSION['mensaje'] = "El producto $nombre se registró correctamente.";
                     break;
 
+
                 case 'reabastecer_stock':
-                    $idProducto = filter_var($entrada['productoStock'] ?? '', FILTER_VALIDATE_INT, [
+
+                    $idProducto = filter_var($entrada['productoStock'] ?? '', FILTER_VALIDATE_INT, [ //filtra el id si es mayor y lo asigna.
                         'options' => ['min_range' => 1],
                     ]);
+
                     $cantidad = filter_var($entrada['cantidadStock'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1, 'max_range' => 100000],
                     ]);
-                    $fechaTexto = leerTexto($entrada, 'fechaStock');
-                    $modoPrueba = isset($entrada['modoPruebaLunes']); 
 
+                    $fechatexto = leerTexto($entrada, 'fechaStock'); 
+                    $modoprobar = isset($entrada['modoprobarLunes']);  //aqui probalos  Investigado para realizar un pequeño test cuando no es dia lunes
+                    // el isset ayudae al el chekbox para habilitar que se salte la regla de lunes
+
+                    // validomos si el idproducto es valido
                     if ($idProducto === false) {
                         throw new InvalidArgumentException('Selecciona un producto válido.');
                     }
+                    // lo mismo pero que la cantidad este entre 1 y 100000
                     if ($cantidad === false) {
                         throw new InvalidArgumentException('La cantidad debe ser un entero entre 1 y 100000.');
                     }
 
-                    // Convertimos el texto a fecha y confirmamos que sea una fecha real.
-                    $fecha = DateTime::createFromFormat('Y-m-d', $fechaTexto);
-                    if ($fecha === false || $fecha->format('Y-m-d') !== $fechaTexto) {
+                    // convertimos el texto en fecha y que sea real para la prueba
+                    
+                    $fecha = DateTime::createFromFormat('Y-m-d', $fechatexto); // Investigado: DateTime::createFromFormat convierte texto en fecha.
+                    if ($fecha === false || $fecha->format('Y-m-d') !== $fechatexto) { // valida que la fecha no sea y que no este en orden. 
                         throw new InvalidArgumentException('La fecha de reposición es inválida.');
                     }
 
                 
-                    // La regla se revisa con el día de HOY, no con la fecha escrita.
+                    // REGLA PROFESOR/POLITICA. Validar la fecha de lsistema (hoy) y que debe ser lunes. 
+                    // obtengo la fecha de lsistema.
                     $hoy = date('Y-m-d');
-                    if ($fechaTexto !== $hoy) {
-                        throw new InvalidArgumentException("La fecha de reposición debe ser la de hoy ($hoy).");
+
+                    if ($fechatexto !== $hoy) {
+                        throw new InvalidArgumentException("La fecha de reposición debe ser la de hoy ($hoy)."); 
                     }
-                    if (date('N') !== '1' && !$modoPrueba) {
+                    if (date('N') !== '1' && !$modoprobar) { // aqui valido que el primer dia y el 
                         throw new InvalidArgumentException('El stock solo se puede reponer los lunes.');
                     }
 
@@ -304,16 +378,21 @@ try {
                     $sumar = $pdo->prepare('UPDATE productos SET stock = stock + ? WHERE id_producto = ?');
                     $sumar->execute([$cantidad, $idProducto]);
 
+                    // aqui volvemos a registrar un movimiento.
                     $movimiento = $pdo->prepare(
                         'INSERT INTO movimientos_inventario (id_producto, tipo_movimiento, cantidad, fecha_movimiento, observacion) ' .
                         'VALUES (?, ?, ?, ?, ?)'
                     );
+                    // inssertar aquel movimiento
                     $movimiento->execute([
-                        $idProducto, 'Reabastecido', $cantidad, $fechaTexto,
-                        $modoPrueba ? 'Reposición en modo prueba' : 'Reposición semanal',
+                        $idProducto, 'Reabastecido', $cantidad, $fechatexto,
+                        $modoprobar ? 'Reposición en modo prueba' : 'Reposición semanal', // Este es el estado Reposicion en prueba/Reposicon semanal.
                     ]);
 
-                    // Las reparaciones que esperaban este repuesto salen de 'Sin Stock'.
+
+
+                    // Las reparaciones que esperaban este repuesto salen del estado "sin stock" y ahora son "cotizada" solo si les alcanza 
+                       // para la cantidad solicitada.
                     $liberar = $pdo->prepare(
                         "UPDATE reparaciones r " .
                         "JOIN detalle_reparacion_repuestos d ON d.id_reparacion = r.id_reparacion " .
@@ -321,10 +400,10 @@ try {
                         "SET r.estado = 'Cotizada' " .
                         "WHERE r.estado = 'Sin Stock' AND d.id_producto = ? AND p.stock >= d.cantidad"
                     );
-                    $liberar->execute([$idProducto]);
+                    $liberar->execute([$idProducto]); // ejecuta el sql con la id de producto.
                     $liberadas = $liberar->rowCount();
 
-
+                    // termina el commit de la transaccion.
                     $pdo->commit();
 
                     $_SESSION['mensaje'] = "Se agregaron $cantidad unidades a $nombreProducto.";
@@ -333,14 +412,16 @@ try {
                     }
                     break;        
 
-                    case 'asignar_tecnico':
-                    // Los nombres idReparacion y tecnicoAsignado.
+                case 'asignar_tecnico':
+                    // Los nombres idReparacion y tecnicoAsignado. 
+
                     $idReparacion = filter_var($entrada['idReparacion'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
                     ]);
                     $idTecnico = filter_var($entrada['tecnicoAsignado'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
                     ]);
+
                     if ($idReparacion === false) {
                         throw new InvalidArgumentException('El identificador de la solicitud es inválido.');
                     }
@@ -348,20 +429,20 @@ try {
                         throw new InvalidArgumentException('Selecciona un técnico válido.');
                     }
 
-                    // El técnico debe existir Y estar activo (activo = 1).
+                    // El técnico debe existir Y estar activo. para eso solo filtras aquellos que tenga 1 que es estar "activo"
                     $revisar = $pdo->prepare('SELECT COUNT(*) FROM tecnicos WHERE id_tecnico = ? AND activo = 1');
                     $revisar->execute([$idTecnico]);
                     if ((int) $revisar->fetchColumn() === 0) {
                         throw new InvalidArgumentException('El técnico no existe o está dado de baja.');
                     }
 
-                    // Solo se asigna si la solicitud sigue en estado 'Solicitada'.
-                    // Así, si otra persona ya la procesó, no se pisa su cambio.
+                    // Solo se asigna si la solicitud sigue en estado "solicitada"
+                    // Asi si otra persona ya la proceso no se pisa su cambio. es decir cambia su estado a asignada.
                     $asignar = $pdo->prepare(
                         "UPDATE reparaciones SET id_tecnico = ?, estado = 'Asignada' " .
                         "WHERE id_reparacion = ? AND estado = 'Solicitada'"
                     );
-                    $asignar->execute([$idTecnico, $idReparacion]);
+                    $asignar->execute([$idTecnico, $idReparacion]); //ejecuta
 
                     $_SESSION['mensaje'] = $asignar->rowCount() === 1
                         ? "La solicitud $idReparacion fue asignada al técnico."
@@ -369,6 +450,7 @@ try {
                     break;
 
                 case 'eliminar_solicitud':
+                    // buscamos la solicitud.
                     $idReparacion = filter_var($entrada['idReparacion'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
                     ]);
@@ -376,7 +458,7 @@ try {
                         throw new InvalidArgumentException('El identificador de la solicitud es inválido.');
                     }
 
-                    // Solo se pueden eliminar solicitudes que aún no se han aceptado.
+                    // Politica: eliminamos solo solicitudes que aun no se han aceptado.
                     $eliminar = $pdo->prepare(
                         "DELETE FROM reparaciones WHERE id_reparacion = ? AND estado = 'Solicitada'"
                     );
@@ -409,7 +491,9 @@ try {
                         : 'La reparación no está en estado Reparado.';
                     break;
 
+
                 case 'entregar_telefono':
+
                     $idReparacion = filter_var($entrada['idReparacion'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
                     ]);
@@ -417,9 +501,10 @@ try {
                         throw new InvalidArgumentException('El identificador de la reparación es inválido.');
                     }
 
-                    // La entrega se cierra guardando la fecha de entrega del teléfono nuevo.
-                    // El estado sigue siendo 'Teléfono Aceptado'. Al tener fecha de entrega,
-                    // el precio del teléfono nuevo se suma a la ganancia como una venta (ver $resumen).
+                    // Aqui sucenden 2 cosas
+                    // La entrega se cierra guardando la fecha de entrega del telefono nuevo.
+                    // El estado sigue siendo telefono aceptado y  Al tener fecha de entrega
+                    // el precio del teléfono nuevo se suma a la ganancia como una venta del telefono aceptado.
                     $entregar = $pdo->prepare(
                         "UPDATE reparaciones SET fecha_entrega = CURDATE() " .
                         "WHERE id_reparacion = ? AND estado = 'Teléfono Aceptado' AND fecha_entrega IS NULL"
@@ -427,11 +512,12 @@ try {
                     $entregar->execute([$idReparacion]);
 
                     $_SESSION['mensaje'] = $entregar->rowCount() === 1
-                        ? "El teléfono nuevo de la reparación $idReparacion se marcó como entregado."
+                        ? "El teléfono nuevo de la reparación $idReparacion se marco como entregado."
                         : 'La reparación no tiene un cambio pendiente de entrega.';
                     break;
 
                 case 'eliminar_reparacion':
+
                     $idReparacion = filter_var($entrada['idReparacion'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
                     ]);
@@ -439,26 +525,26 @@ try {
                         throw new InvalidArgumentException('El identificador de la reparación es inválido.');
                     }
 
-                    // No se eliminan las ya entregadas: quedan como historial
-                    // (y servirán para calcular la ganancia).
-                    // Primero se borra el detalle de repuestos (si no, la llave foránea lo impide)
-                    // y después la reparación. Van juntos: o se borran ambos o ninguno.
+
+                    // Aqui no se elimina las ya entregas para conservas en el historial y para clacular la ganancia
+                    // Primero se borra el detalle de repuestos ya que la llave forenea lo va a impedir
+                    // y después la reparación. Van juntos con un transaccion.
                     $pdo->beginTransaction();
 
                     $borrarDetalle = $pdo->prepare(
                         'DELETE FROM detalle_reparacion_repuestos WHERE id_reparacion IN ' .
                         "(SELECT id_reparacion FROM reparaciones WHERE id_reparacion = ? AND estado NOT IN ('Entregado', 'Teléfono Aceptado'))"
                     );
-                    $borrarDetalle->execute([$idReparacion]);
+                    $borrarDetalle->execute([$idReparacion]); //ejecutar.
 
                     $eliminar = $pdo->prepare(
                         "DELETE FROM reparaciones WHERE id_reparacion = ? AND estado NOT IN ('Entregado', 'Teléfono Aceptado')"
                     );
                     $eliminar->execute([$idReparacion]);
 
-                    $pdo->commit();
+                    $pdo->commit(); // termina le commit
 
-                    $_SESSION['mensaje'] = $eliminar->rowCount() === 1
+                    $_SESSION['mensaje'] = $eliminar->rowCount() === 1 // Aqui compruelas filas que fueron afecatadas por la consulta del DELETE.
                         ? 'Reparación eliminada correctamente.'
                         : 'La reparación no existe o ya no se puede eliminar.';
                     break;
@@ -466,19 +552,21 @@ try {
                     default:
                         throw new InvalidArgumentException('Acción no valida');
                     }
+                    // si el usuario recarga la pagina, el formulario no se vuelve a enviar
             header('Location: index.php', true, 303);
             exit;
 
         
         }catch (InvalidArgumentException $exception){
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack(); // Deshace lo que se alcanzó a guardar
+            if ($pdo->inTransaction()) {  // Si hay una transacción abierta, la anulo para no dejar datos a medias.
+                $pdo->rollBack(); 
             }
             http_response_code(422); // Aqui muestro el mensaje de error
-            $error = $exception-> getMessage();
+            $error = $exception-> getMessage(); // mensaje mostrado en pantalla. 
         }
 
     }
+
 
     $clientes = $pdo->query(
         'SELECT c.id_cliente, c.nombre, c.apellido, c.cedula, c.telefono, ' .
@@ -488,6 +576,8 @@ try {
         'LEFT JOIN reparaciones r ON r.id_cliente = c.id_cliente ' .
         'GROUP BY c.id_cliente ORDER BY c.id_cliente'
     )->fetchAll();
+
+    // Esta consulta obtiene datos del cliente, ordenes registradas y canceladas.
 
     $tecnicos = $pdo->query(
         'SELECT t.id_tecnico, t.nombre, t.apellido, t.cedula, t.telefono, t.especialidad, t.activo, ' .
@@ -499,29 +589,37 @@ try {
         'GROUP BY t.id_tecnico ORDER BY t.id_tecnico'
     )->fetchAll();
 
+    // Obtiene datos del tecnico, completas , pendientes y cnaceladas para la tabla tecnicos. 
+    // dato imporante en MySQL una comparacion como estado  'Cancelada' devuelve 1 o 0, por eso se puede sumar.
 
     // Solo aceptamos los dos valores válidos; cualquier otra cosa se ignora.
-    $categoriaFiltro = $_GET['categoria'] ?? '';
-    if (!in_array($categoriaFiltro, ['Repuesto', 'Telefono'], true)) {
-        $categoriaFiltro = '';
+    // Se usa para filtra la tabla de productos de categoria elegida o vacio.
+    $categoriafiltro = $_GET['categoria'] ?? '';
+    if (!in_array($categoriafiltro, ['Repuesto', 'Telefono'], true)) {
+        $categoriafiltro = '';
     }
 
+        // La uso para guardar las columans para no repetirlas mas adelantes en consultas.             
     $columnasProducto = 'id_producto, nombre, categoria, subcategoria, color, marca, modelo, ubicacion_fisica, stock, precio';
-    if ($categoriaFiltro === '') {
+    
+    if ($categoriafiltro === '') {
+        // aqui traigo sin filtro es decir todos los productos.
         $productos = $pdo->query("SELECT $columnasProducto FROM productos ORDER BY id_producto")
         ->fetchAll();
     } else {
+        // filtra la consulta rpeparada con la categoria escogida.
         $consulta = $pdo->prepare("SELECT $columnasProducto FROM productos WHERE categoria = ? ORDER BY id_producto");
-        $consulta->execute([$categoriaFiltro]);
+        $consulta->execute([$categoriafiltro]);
         $productos = $consulta->fetchAll();
     }
 
-    // Mostrar todos los productos
+    // Mostrar todos los productos para el select de reabastecer y tambien para contar los productos de stock bajo.
     $todosProductos = $pdo->query(
         'SELECT id_producto, nombre, stock FROM productos ORDER BY nombre'
     )->fetchAll();
 
-    // Muestro 5 ultimos movimientos recientes. 
+    // Muestro 5 ultimos movimientos recientes del inventario y el join para con productos para mostrar el nombre en lugar
+    // de su id.
     $movimientos = $pdo->query(
         'SELECT m.id_movimiento, m.id_producto, p.nombre, m.tipo_movimiento, m.cantidad, ' .
         'm.fecha_movimiento, m.observacion ' .
@@ -530,7 +628,9 @@ try {
         'ORDER BY m.id_movimiento DESC LIMIT 5'
     )->fetchAll();
 
-    // Solicitudes pendientes, con el nombre del cliente (JOIN con clientes).
+
+
+    // En lista las solciitudes sin asignar y este sirve para la tabla de solicitudes con el botn de asignar
     $solicitudes = $pdo->query(
         'SELECT r.id_reparacion, c.nombre, c.apellido, r.marca_telefono, ' .
         'r.modelo_telefono_cliente, r.color_telefono, r.accesorios_incluidos, ' .
@@ -541,56 +641,68 @@ try {
         'ORDER BY r.id_reparacion'
     )->fetchAll();
 
-    // Del arreglo $tecnicos que ya cargamos, nos quedamos solo con los activos.
-    $tecnicosActivos = array_filter(
+    // Del arreglo $tecnicos que ya cargado solo muestro los activos. Esta es para mostrar solo tecnicos activos.
+    $tecnicosactivos = array_filter(
         $tecnicos,
         static fn(array $tecnico): bool => (int) $tecnico['activo'] === 1
-    );     
+    );  
     
-     $estadoFiltro = $_GET['estado'] ?? '';
-    if (!in_array($estadoFiltro, $estadosValidos, true)) {
-        $estadoFiltro = '';
-    }
-    $tecnicoFiltro = filter_var($_GET['tecnico'] ?? '', FILTER_VALIDATE_INT, [
-        'options' => ['min_range' => 1],
-    ]);
-    if ($tecnicoFiltro === false) {
-        $tecnicoFiltro = 0;
+    
+    // En el estado se debe estar en la lista de estados permitidos, si no los ignora.
+    $estadofiltro = $_GET['estado'] ?? '';
+    if (!in_array($estadofiltro, $estadosValidos, true)) {
+        $estadofiltro = '';
     }
 
-    // 2) Armamos el WHERE solo con los filtros que el usuario eligió.
-    //    Las condiciones usan ? y los valores van aparte, en $parametros.
+    // el tecnico debe ser un entero positivo, si no. queda sin filtro 0
+    $tecnicofiltro = filter_var($_GET['tecnico'] ?? '', FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1],
+    ]);
+    if ($tecnicofiltro === false) {
+        $tecnicofiltro = 0;
+    }
+
+    // Se arma el WHERE solo con los filtros que el usuario elegio
+    //    Las condiciones usan ? y los valores van aparte en $parametros.
     $condiciones = [];
     $parametros = [];
-    if ($estadoFiltro !== '') {
+
+
+    if ($estadofiltro !== '') {
         $condiciones[] = 'r.estado = ?';
-        $parametros[] = $estadoFiltro;
+        $parametros[] = $estadofiltro;
     }
-    if ($tecnicoFiltro > 0) {
+    if ($tecnicofiltro > 0) {
         $condiciones[] = 'r.id_tecnico = ?';
-        $parametros[] = $tecnicoFiltro;
+        $parametros[] = $tecnicofiltro;
     }
     // implode une las condiciones con AND. Si no hay ninguna, no hay WHERE.
     $where = $condiciones ? 'WHERE ' . implode(' AND ', $condiciones) : '';
 
-    // 3) Consulta principal. Los repuestos van en una subconsulta que los junta
-    //    en un solo texto (GROUP_CONCAT), para no repetir la fila de la reparación.
+    //   Consulta principal. Los repuestos van en una subconsulta que los junta
+    //    en un solo texto (GROUP_CONCAT). para no repetir la fila de la reparación.
     $consulta = $pdo->prepare(
         'SELECT r.id_reparacion, c.nombre, c.apellido, r.marca_telefono, ' .
         'r.modelo_telefono_cliente, r.color_telefono, r.falla_reportada, ' .
         't.nombre AS tecnico_nombre, t.apellido AS tecnico_apellido, ' .
         'r.nota_tecnica, r.aplica_oferta_telefono, r.decision_cliente, r.estado, ' .
         'r.fecha_ingreso, r.duracion_dias, r.fecha_fin_reparacion, r.fecha_entrega, ' .
-        // Teléfono entregado: el costo mostrado es el precio del teléfono nuevo (venta), no la cotización.
+       // Si el telefono nuevo ya se entrego entonces el costo mostrado es el precio de ese teléfono "venta",
+       //y  no la cotización de la reparación. 
+
         "CASE WHEN r.estado = 'Teléfono Aceptado' AND r.fecha_entrega IS NOT NULL " .
         "THEN COALESCE((SELECT pt.precio FROM productos pt WHERE pt.id_producto = r.id_telefono_ofrecido), r.costo_reparacion) " .
         'ELSE r.costo_reparacion END AS costo_reparacion, ' .
+                    // junta todos los repuestos de la reparación en un solo texto "Pantalla x1, Batería x2"
+                    // para no repetir la fila de la reparación por cada repuesto.
+
         "(SELECT GROUP_CONCAT(CONCAT(p.nombre, ' x', d.cantidad) SEPARATOR ', ') " .
         'FROM detalle_reparacion_repuestos d ' .
         'JOIN productos p ON p.id_producto = d.id_producto ' .
         'WHERE d.id_reparacion = r.id_reparacion) AS repuestos ' .
         'FROM reparaciones r ' .
         'JOIN clientes c ON c.id_cliente = r.id_cliente ' .
+        // LEFT JOIN con tecnicos, una solicitud sin asignar aun no tiene teecnico.
         'LEFT JOIN tecnicos t ON t.id_tecnico = r.id_tecnico ' .
         $where . ' ORDER BY r.id_reparacion DESC'
     );
@@ -604,7 +716,10 @@ try {
     "COALESCE(SUM(CASE WHEN estado = 'Entregado' THEN costo_reparacion - COALESCE((SELECT SUM(d.subtotal) FROM detalle_reparacion_repuestos d WHERE d.id_reparacion = reparaciones.id_reparacion), 0) ELSE 0 END), 0) + " .
     "COALESCE(SUM(CASE WHEN estado = 'Teléfono Aceptado' AND fecha_entrega IS NOT NULL THEN (SELECT p.precio FROM productos p WHERE p.id_producto = reparaciones.id_telefono_ofrecido) ELSE 0 END), 0) AS ganancia " .
     'FROM reparaciones'
-)->fetch();
+    // activas: solo cuenta estados en proceso, es decir trabajo pendiente en el taller.
+    // sin stock: cuanta sin stock con tecnico asignado.
+    // Costo menos repuesto. de entradas, mas ventas de telefonos.
+)->fetch();  // esta ves sin all ya que solo devolvemos una fila. ya que solo tiene un resultado.
 
 } catch (PDOException $exception) {
     // Guardamos el error en log y aquí muestro el mensaje de error
@@ -616,14 +731,18 @@ try {
     $error = 'Falla en la consulta a la base de datos.';
 }
 
-// [Aquí cuento los clientes para mostrar en el resumen]
+
+// Aquí cuento los clientes para mostrar en el resumen
 $totaldeClientes = count($clientes);
     // Muestro los productos que tiene bajo stock
 $productosStockBajo = count(array_filter(
     $todosProductos,
-    static fn(array $producto): bool => (int) $producto['stock'] <= $limiteStockBajo
+    static fn(array $producto): bool => (int) $producto['stock'] <= $stockbajo
 ));
 
+// Este es el catalago de acciones que piden confirmación antes de ejecutarse.
+// Cada una define la pregunta, el texto del botón y el nombre del campo
+// donde viaja el id al formulario.
 $confirmables = [
     'eliminar_cliente'       => ['pregunta' => '¿Eliminar este cliente?',                  'boton' => 'Sí, eliminar', 'campo' => 'idCliente'],
     'cambiar_estado_tecnico' => ['pregunta' => '¿Desea cambiar el estado del técnico?',    'boton' => 'Sí, cambiar',  'campo' => 'id'],
@@ -632,7 +751,7 @@ $confirmables = [
     'eliminar_reparacion'    => ['pregunta' => '¿Eliminar esta reparación?',               'boton' => 'Sí, eliminar', 'campo' => 'idReparacion'],
 ];
 
-// Leemos de la URL qué acción se quiere confirmar y sobre qué id.
+// Leemos de la URL que acción se quiere confirmar y sobre que id.
 $confirmacion = null;
 $accionPedida = $_GET['confirmar'] ?? '';
 $idPedido = filter_var($_GET['id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -642,16 +761,12 @@ if (is_string($accionPedida) && isset($confirmables[$accionPedida]) && $idPedido
     $confirmacion = $confirmables[$accionPedida] + ['accion' => $accionPedida, 'id' => $idPedido];
 }
 
-// Si hay un error o un mensaje pendiente, ese se muestra primero.
+// Si hay un error o un mensaje pendiente. Ese se muestra primero.
 if ($error !== '' || $mensaje !== '') {
     $confirmacion = null;
 }
 
-
 ?>
-
-
-
 
 
 <!DOCTYPE html>
@@ -685,7 +800,7 @@ if ($error !== '' || $mensaje !== '') {
                         <h3>Confirmar acción</h3>
                         <p role="status"><?= escapar($confirmacion['pregunta']) ?> (n.º <?= (int) $confirmacion['id'] ?>)</p>
 
-                        <?php // "Sí": envía el POST con token, igual que antes. ?>
+                        <?php // "Sí" envía el POST con token, igual que antes. ?>
                         <form action="index.php" method="post">
                             <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
                             <input type="hidden" name="accion" value="<?= escapar($confirmacion['accion']) ?>">
@@ -693,7 +808,7 @@ if ($error !== '' || $mensaje !== '') {
                             <button type="submit"><?= escapar($confirmacion['boton']) ?></button>
                         </form>
 
-                        <?php // "Cancelar": vuelve a index.php sin parámetros, la página queda limpia. ?>
+                        <?php // "Cancelar" vuelve a index.php sin parámetros, la página queda limpia. ?>
                         <form action="index.php" method="get">
                             <button type="submit">Cancelar</button>
                         </form>
@@ -935,7 +1050,7 @@ if ($error !== '' || $mensaje !== '') {
                                         <input type="hidden" name="idReparacion" value="<?= (int) $solicitud['id_reparacion'] ?>">
                                         <select name="tecnicoAsignado" required>
                                             <option value="">Selecciona técnico</option>
-                                            <?php foreach ($tecnicosActivos as $tecnico): ?>
+                                            <?php foreach ($tecnicosactivos as $tecnico): ?>
                                                 <option value="<?= (int) $tecnico['id_tecnico'] ?>">
                                                     <?= escapar($tecnico['nombre'] . ' ' . $tecnico['apellido']) ?> - <?= escapar($tecnico['especialidad']) ?>
                                                 </option>
@@ -1047,8 +1162,8 @@ if ($error !== '' || $mensaje !== '') {
 
                     <!-- SOLO PRUEBAS: eliminar en producción -->
                     <div>
-                        <label for="modoPruebaLunes">
-                            <input type="checkbox" id="modoPruebaLunes" name="modoPruebaLunes" value="1">
+                        <label for="modoprobarLunes">
+                            <input type="checkbox" id="modoprobarLunes" name="modoprobarLunes" value="1">
                             Modo prueba (permitir reposición en día distinto a lunes)
                         </label>
                     </div>
@@ -1098,8 +1213,8 @@ if ($error !== '' || $mensaje !== '') {
                     <label for="filtroCategoria">Categoría:</label>
                     <select id="filtroCategoria" name="categoria">
                         <option value="">Todas</option>
-                        <option value="Repuesto" <?= $categoriaFiltro === 'Repuesto' ? 'selected' : '' ?>>Repuesto</option>
-                        <option value="Telefono" <?= $categoriaFiltro === 'Telefono' ? 'selected' : '' ?>>Teléfono</option>
+                        <option value="Repuesto" <?= $categoriafiltro === 'Repuesto' ? 'selected' : '' ?>>Repuesto</option>
+                        <option value="Telefono" <?= $categoriafiltro === 'Telefono' ? 'selected' : '' ?>>Teléfono</option>
                     </select>
                     <button type="submit">Filtrar</button>
                     <a href="index.php">Limpiar filtro</a>
@@ -1135,7 +1250,7 @@ if ($error !== '' || $mensaje !== '') {
                                 <td><?= escapar($producto['color']) ?></td>
                                 <td>
                                     <?= (int) $producto['stock'] ?>
-                                    <?= (int) $producto['stock'] <= $limiteStockBajo ? '(Stock bajo)' : '' ?>
+                                    <?= (int) $producto['stock'] <= $stockbajo ? '(Stock bajo)' : '' ?>
                                 </td>
                                 <td><?= escapar($producto['ubicacion_fisica']) ?></td>
                                 <td>$<?= escapar(number_format((float) $producto['precio'], 2)) ?></td>                               
@@ -1155,7 +1270,7 @@ if ($error !== '' || $mensaje !== '') {
                         <select id="filtroEstado" name="estado">
                             <option value="">Todos</option>
                             <?php foreach ($estadosValidos as $estado): ?>
-                                <option value="<?= escapar($estado) ?>" <?= $estadoFiltro === $estado ? 'selected' : '' ?>>
+                                <option value="<?= escapar($estado) ?>" <?= $estadofiltro === $estado ? 'selected' : '' ?>>
                                     <?= escapar($estado) ?>
                                 </option>
                             <?php endforeach; ?>
@@ -1167,7 +1282,7 @@ if ($error !== '' || $mensaje !== '') {
                         <select id="filtroTecnico" name="tecnico">
                             <option value="">Todos</option>
                             <?php foreach ($tecnicos as $tecnico): ?>
-                                <option value="<?= (int) $tecnico['id_tecnico'] ?>" <?= $tecnicoFiltro === (int) $tecnico['id_tecnico'] ? 'selected' : '' ?>>
+                                <option value="<?= (int) $tecnico['id_tecnico'] ?>" <?= $tecnicofiltro === (int) $tecnico['id_tecnico'] ? 'selected' : '' ?>>
                                     <?= escapar($tecnico['nombre'] . ' ' . $tecnico['apellido']) ?>
                                 </option>
                             <?php endforeach; ?>

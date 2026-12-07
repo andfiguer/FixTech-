@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/conexion.php';
-
+// Comentarios hechos por nuestra auditoria personal (Andy y Jeremy). Para nuestro proyecto de XAMMP - PHP 
 date_default_timezone_set('America/Guayaquil');
 session_start();
 $_SESSION['token'] ??= bin2hex(random_bytes(32));
@@ -250,18 +250,18 @@ try {
         $cedula = is_string($_GET['cedula'] ?? null) ? trim($_GET['cedula']) : '';
     }
 
-    // Clientes para el selector: se eligen por nombre, la cédula viaja escondida como valor.
+    // Clientes para el selector = se eligen por nombre, la cédula viaja escondida como valor.
     $listaClientes = $pdo->query(
         'SELECT cedula, nombre, apellido FROM clientes ORDER BY nombre, apellido'
     )->fetchAll();
 
-    // Marcas y modelos con los que trabajamos: salen del inventario, así que si el administrador
+    // Marcas y modelos con los que trabajamos :  salen del inventario, así que si el administrador
     // agrega una marca o modelo nuevo aparece solo en el formulario del cliente.
     foreach ($pdo->query('SELECT DISTINCT marca, modelo FROM productos ORDER BY marca, modelo')->fetchAll() as $fila) {
         $catalogo[$fila['marca']][] = $fila['modelo'];
     }
 
-    // Si hay cédula, busco al cliente y sus reparaciones.
+    // Si hay cédula. busco al cliente y sus reparaciones.
     if (preg_match('/\A\d{10}\z/', $cedula)) {
         $consulta = $pdo->prepare('SELECT id_cliente, cedula, nombre, apellido, telefono FROM clientes WHERE cedula = ?');
         $consulta->execute([$cedula]);
@@ -289,7 +289,8 @@ try {
         $consulta->execute([$cliente['id_cliente']]);
         $reparaciones = $consulta->fetchAll();
 
-        // Reparación en espera de repuesto con fecha de llegada: se le pregunta una vez por sesión si continúa.
+        // Reparacion en espera de repuesto con fecha de llegada.
+        //       SE le pregunta una vez por ssesion si desea continuar
         foreach ($reparaciones as $fila) {
             if ($sinStock === null && $fila['estado'] === 'Sin Stock' && $fila['fecha_llegada_repuesto'] !== null
                 && empty($_SESSION['aviso_sin_stock'][(int) $fila['id_reparacion']])) {
@@ -297,7 +298,7 @@ try {
             }
         }
 
-        // La primera oferta de teléfono pendiente se muestra en un pop up.
+        // La primera oferta de telefono pendiente se muestra en un pop up.
         foreach ($reparaciones as $fila) {
             if ($oferta === null && $fila['estado'] === 'Cotizada' && (int) $fila['aplica_oferta_telefono'] === 1 && $fila['decision_cliente'] === 'Pendiente') {
                 $oferta = $fila;
@@ -335,7 +336,7 @@ try {
         </header>
 
         <main>
-            <!-- Pop up de mensajes: se cierra con el botón sin usar JavaScript -->
+            <!-- Pop up de mensajes. se cierra con el botón sin usar JavaScript -->
             <?php if ($error !== '' || $mensaje !== ''): ?>
                 <dialog id="popup" open>
                     <h3><?= $error !== '' ? 'Atención' : 'Aviso' ?></h3>
@@ -345,7 +346,7 @@ try {
                     </form>
                 </dialog>
 
-            <!-- Pop up de reparación en espera: el técnico ya revisó el equipo y falta el repuesto -->
+            <!-- Pop up de reparación en espera. el técnico ya revisó el equipo y falta el repuesto -->
             <?php elseif ($sinStock !== null): ?>
                 <?php $_SESSION['aviso_sin_stock'][(int) $sinStock['id_reparacion']] = true; // solo se muestra una vez por sesión ?>
                 <dialog id="popupSinStock" open>

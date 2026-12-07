@@ -8,8 +8,9 @@ session_start();
 $_SESSION['token'] ??= bin2hex(random_bytes(32));
 $mensaje = $_SESSION['mensaje'] ?? '';
 unset($_SESSION['mensaje']);
+// Comentarios hechos por nuestra auditoria personal (Andy y Jeremy). Para nuestro proyecto de XAMMP - PHP 
 
-// Variables que usa el HTML. Si algo falla, quedan vacías.
+// Variables que usa el HTML..
 $error = '';
 $entrada = [];
 $tecnicos = [];
@@ -42,13 +43,13 @@ function Guion(mixed $valor): string
     return $texto === '' ? '-' : escapar($texto);
 }
 
-// Una reparación ya tiene cotización cuando no está en Solicitada, Asignada ni Cancelada.
+// Una reparacion tiene cotización si no está en Solicitada, Asignada o Cancelada.
 function estaCotizada(array $fila): bool
 {
     return !in_array($fila['estado'], ['Solicitada', 'Asignada', 'Cancelada'], true);
 }
 
-// Cotización real: ya se cotizó y tiene costo (en el caso 'No hay repuesto' el costo es 0 hasta cotizar de nuevo).
+// Cotización real es cuando ya se ha cotizado y tiene costo. en el caso de 'No hay repuesto' el costo es 0 hasta cotizar nuevamente.
 function tieneCotizacion(array $fila): bool
 {
     return estaCotizada($fila) && (float) $fila['costo_reparacion'] > 0;
@@ -420,7 +421,7 @@ foreach ($activas as $fila) {
         </header>
 
         <main>
-            <!-- Pop up de mensajes: se cierra con el botón sin usar JavaScript -->
+            <!-- Pop up de mensajes: -->
             <?php if ($error !== '' || $mensaje !== ''): ?>
                 <dialog id="popup" open>
                     <h3><?= $error !== '' ? 'Atención' : 'Aviso' ?></h3>
@@ -681,7 +682,7 @@ foreach ($activas as $fila) {
             <?php endif; ?>
 
         </main>
-        <!-- Pop up de confirmación (reemplaza el cuadro del navegador) -->
+        <!-- Pop up de confirmacion-->
         <dialog id="popupConfirmar">
             <h3>Confirmar</h3>
             <p id="popupConfirmarTexto"></p>
@@ -692,7 +693,7 @@ foreach ($activas as $fila) {
         </dialog>
 
         <script>
-            // Los formularios con data-confirmar piden confirmación en el pop up antes de enviarse.
+            // En este caso los formularios con data confirmar piden confirmación en el pop up antes de enviarse.
             (function () {
                 var dialogo = document.getElementById('popupConfirmar');
                 var texto = document.getElementById('popupConfirmarTexto');
@@ -713,7 +714,7 @@ foreach ($activas as $fila) {
                 });
 
                 dialogo.addEventListener('close', function () {
-                    // Solo se envía si se pulsó el botón de confirmar (Esc o Cancelar no envían).
+                    // Solo se envia si se pulso el botón de confirmar .
                     if (dialogo.returnValue === 'si' && pendiente) {
                         pendiente.submit();
                     }
@@ -724,9 +725,9 @@ foreach ($activas as $fila) {
         </script>
         <script>
             // El formulario de cotizar cambia según el caso:
-            // A) repuesto con stock: mano de obra y días.
-            // B) repuesto sin stock: mano de obra, días y fecha de llegada.
-            // C) No hay repuesto: solo fecha de llegada y nota técnica.
+            // A) repuesto con stock mano de obra y días.
+            // B) repuesto sin stock mano de obra, días y fecha de llegada.
+            // C) No hay repuesto solo fecha de llegada y nota técnica.
             (function () {
                 var reparacion = document.getElementById('reparacionCotizar');
                 var repuesto = document.getElementById('repuestoCotizar');
