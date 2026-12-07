@@ -2,16 +2,16 @@
 declare(strict_types=1);
 
 require __DIR__ . '/conexion.php';
-// Comentarios hechos por nuestra auditoria personal (Andy y Jeremy). Para nuestro proyecto de XAMMP - PHP 
+//comentarios de andy y jeremy proyecto en xampp con php
 date_default_timezone_set('America/Guayaquil');
 session_start();
-// token de la sesion para los formularios
+//token de la sesion para los formularios
 $_SESSION['token'] ??= bin2hex(random_bytes(32));
 $mensaje = $_SESSION['mensaje'] ?? '';
 unset($_SESSION['mensaje']);
-$sinStock = null; // reparación en espera de repuesto (se llena más abajo)
+$sinStock = null; //reparacion que espera repuesto se llena mas abajo
 
-// Variables que usa el HTML. Si algo falla, quedan vacías.
+//variables que usa el html si algo falla quedan vacias
 $error = '';
 $entrada = [];
 $cedula = '';
@@ -19,13 +19,13 @@ $cliente = null;
 $listaClientes = [];
 $reparaciones = [];
 $oferta = null;
-$catalogo = []; // marcas con sus modelos, tomados de los productos del inventario
+$catalogo = []; //marcas con sus modelos sacados del invetario
 $estadosCancelables = ['Solicitada', 'Asignada', 'Sin Stock', 'Cotizada'];
 
 
 
 
-// Texto especial a un texto aceptado para HTML
+//pasa los caracteres raros a texto que acepta el html
 function escapar(string $texto): string
 {
     return htmlspecialchars($texto, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -33,14 +33,14 @@ function escapar(string $texto): string
 
 
 
-// Muestra cualquier valor de la BD. Si viene NULL muestra vacío.
+//muestra lo que venga de la bd si es null sale vacio
 function mostrar(mixed $valor): string
 {
     return $valor === null ? '' : escapar((string) $valor);
 }
 
 
-// Igual que mostrar(), pero si el valor viene vacío o NULL muestra un guion.
+//igual que la de arriba pero si viene vacio pone un guion
 function Guion(mixed $valor): string
 {
     $texto = $valor === null ? '' : trim((string) $valor);
@@ -48,21 +48,21 @@ function Guion(mixed $valor): string
 }
 
 
-// Una reparación ya tiene cotización cuando no está en Solicitada, Asignada ni Cancelada.
+//ya esta cotizada si no esta en solicitada asignada o cancelada
 function Estacotizada(array $fila): bool
 {
     return !in_array($fila['estado'], ['Solicitada', 'Asignada', 'Cancelada'], true);
 }
 
 
-// Muestra un valor como dinero: $0.00
+//para que salga como plata con el signo de dolar
 function dinero(mixed $valor): string
 {
     return '$' . number_format((float) $valor, 2, '.', '');
 }
 
 
-// Lee un campo de texto del formulario y le quita los espacios.
+//lee un campo del form y le quita los espacios
 function leerTexto(array $datos, string $campo): string
 {
     $valor = $datos[$campo] ?? '';
@@ -70,7 +70,7 @@ function leerTexto(array $datos, string $campo): string
 }
 
 
-// Busca al cliente por cédula. Si no existe lanza el error.
+//busca al cliente por cedula si no existe sale error
 function buscarCliente(PDO $pdo, string $cedula): array
 {
     if (!preg_match('/\A\d{10}\z/', $cedula)) {
@@ -86,7 +86,7 @@ function buscarCliente(PDO $pdo, string $cedula): array
 }
 
 
-// Busca la reparación y comprueba que sea del cliente.
+//busca la reparacion y revisa que sea de este cliente
 function buscarReparacion(PDO $pdo, int $idReparacion, int $idCliente): array
 {
     $consulta = $pdo->prepare('SELECT * FROM reparaciones WHERE id_reparacion = ? AND id_cliente = ?');
@@ -109,18 +109,18 @@ try {
 
         try {
             $token = $entrada['token'] ?? null;
-            // comparo el token, si no coincide no se hace nada
+            //comparo el token si no coincide no se hace nada
             if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
                 throw new InvalidArgumentException('Recarga la página y vuelve a enviar el formulario.');
             }
 
-            // Todas las acciones necesitan la cédula del cliente.
+            //todas las acciones piden la cedula del cliente
             $datosCliente = buscarCliente($pdo, $cedula);
             $idCliente = (int) $datosCliente['id_cliente'];
 
             switch ($entrada['accion'] ?? '') {
                 case 'solicitar':
-                    // El cliente deja su teléfono: se registra la solicitud.
+                    //el cliente deja su cel y se guarda la solicitud
                     $marca = leerTexto($entrada, 'marca');
                     $modelo = leerTexto($entrada, 'modelo');
                     $color = leerTexto($entrada, 'color');
@@ -134,9 +134,9 @@ try {
                         throw new InvalidArgumentException('El modelo solo admite letras, números y espacios, sin caracteres especiales.');
                     }
 
-                    // Se acepta cualquier marca y modelo. Si ya existen en el inventario se guardan
-                    // tal como están allí (para que la oferta de teléfono coincida siempre);
-                    // si no existen, se guardan como los escribió el cliente.
+                    //se acepta cualquier marca y modelo si ya estan en el inventario se guardan
+                    //igual que alla para que la oferta del cel nuevo coincida
+                    //si no estan se guardan como los escribio el cliente
                     $trabajamos = $pdo->prepare('SELECT marca, modelo FROM productos WHERE marca = ? AND modelo = ? LIMIT 1');
                     $trabajamos->execute([$marca, $modelo]);
                     $conocido = $trabajamos->fetch();
@@ -155,10 +155,10 @@ try {
                         throw new InvalidArgumentException('Describe la falla (hasta 500 caracteres).');
                     }
 
-                    // guardo la solicitud, el estado queda en Solicitada por defecto en la bd
+                    //guardo la solicitud el estado queda en solicitada por defecto en la bd
                     $insertar = $pdo->prepare(
                         'INSERT INTO reparaciones (id_cliente, marca_telefono, modelo_telefono_cliente, color_telefono, accesorios_incluidos, falla_reportada, fecha_ingreso) '
-                        . 'VALUES (?, ?, ?, ?, ?, ?, CURDATE())' // Los ? son los valores en mi arreglo
+                        . 'VALUES (?, ?, ?, ?, ?, ?, CURDATE())' //los signos de pregunta se llenan con lo del arreglo
                     );
                     $insertar->execute([$idCliente, $marca, $modelo, $color, $accesorios === '' ? null : $accesorios, $falla]);
 
@@ -167,7 +167,7 @@ try {
 
 
                 case 'decidir':
-                    // El cliente elige: reparar su teléfono o cambiarlo por uno nuevo.
+                    //el cliente escoje si repara su cel o se lleva uno nuevo
                     $idReparacion = filter_var($entrada['id_reparacion'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
                     ]);
@@ -188,10 +188,10 @@ try {
                         $_SESSION['mensaje'] = 'Elegiste reparar tu teléfono. El técnico continuará con la reparación.';
 
                     } elseif ($decision === 'Telefono Nuevo') {
-                        // Se entrega el teléfono nuevo: se da de baja del inventario.
+                        //se entrega el cel nuevo y se da de baja del inventario
                         $pdo->beginTransaction();
 
-                        // si acepta el cel nuevo se descuenta 1 del inventario
+                        //si acepta el cel nuevo se descuenta uno del inventario
                         $descontar = $pdo->prepare('UPDATE productos SET stock = stock - 1 WHERE id_producto = ? AND stock >= 1');
                         $descontar->execute([$reparacion['id_telefono_ofrecido']]);
                         if ($descontar->rowCount() !== 1) {
@@ -217,7 +217,7 @@ try {
 
 
                 case 'cancelar':
-                    // El cliente cancela mientras la reparación no haya empezado.
+                    //el cliente puede cancelar mientars no empiece la reparacion
                     $idReparacion = filter_var($entrada['id_reparacion'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
                     ]);
@@ -240,13 +240,13 @@ try {
                     throw new InvalidArgumentException('Acción no válida.');
             }
 
-            // 303 para q no se reenvie el form con f5
+            //redirijo para que no se mande dos veces si recargan
             header('Location: cliente.php?cedula=' . urlencode($cedula), true, 303);
             exit;
 
         } catch (InvalidArgumentException $exception) {
             if ($pdo->inTransaction()) {
-                $pdo->rollBack(); // Deshace lo que se alcanzó a guardar
+                $pdo->rollBack(); //deshace lo que alcanzo a guardar
             }
             http_response_code(422);
             $error = $exception->getMessage();
@@ -255,18 +255,18 @@ try {
         $cedula = is_string($_GET['cedula'] ?? null) ? trim($_GET['cedula']) : '';
     }
 
-    // Clientes para el selector = se eligen por nombre, la cédula viaja escondida como valor.
+    //clientes para el select se escoje por nombre y la cedula va escondida
     $listaClientes = $pdo->query(
         'SELECT cedula, nombre, apellido FROM clientes ORDER BY nombre, apellido'
     )->fetchAll();
 
-    // Marcas y modelos con los que trabajamos :  salen del inventario, así que si el administrador
-    // agrega una marca o modelo nuevo aparece solo en el formulario del cliente.
+    //marcas y modelos con los que trabajamos salen del inventario asi que si el admin
+    //mete una marca o modelo nuevo aparece solito en el form del cliente
     foreach ($pdo->query('SELECT DISTINCT marca, modelo FROM productos ORDER BY marca, modelo')->fetchAll() as $fila) {
         $catalogo[$fila['marca']][] = $fila['modelo'];
     }
 
-    // Si hay cédula. busco al cliente y sus reparaciones.
+    //si hay cedula busco al cliente y sus reparaciones
     if (preg_match('/\A\d{10}\z/', $cedula)) {
         $consulta = $pdo->prepare('SELECT id_cliente, cedula, nombre, apellido, telefono FROM clientes WHERE cedula = ?');
         $consulta->execute([$cedula]);
@@ -294,8 +294,8 @@ try {
         $consulta->execute([$cliente['id_cliente']]);
         $reparaciones = $consulta->fetchAll();
 
-        // Reparacion en espera de repuesto con fecha de llegada.
-        //       SE le pregunta una vez por ssesion si desea continuar
+        //reparacion esperando repuesto con fecha de llegada
+        //se le pregunta una vez por sesion si quiere seguir
         foreach ($reparaciones as $fila) {
             if ($sinStock === null && $fila['estado'] === 'Sin Stock' && $fila['fecha_llegada_repuesto'] !== null
                 && empty($_SESSION['aviso_sin_stock'][(int) $fila['id_reparacion']])) {
@@ -303,7 +303,7 @@ try {
             }
         }
 
-        // La primera oferta de telefono pendiente se muestra en un pop up.
+        //la primera oferta de cel pendiente sale en un pop up
         foreach ($reparaciones as $fila) {
             if ($oferta === null && $fila['estado'] === 'Cotizada' && (int) $fila['aplica_oferta_telefono'] === 1 && $fila['decision_cliente'] === 'Pendiente') {
                 $oferta = $fila;
@@ -312,7 +312,7 @@ try {
     }
 
 } catch (PDOException $exception) {
-    // Guardamos el error en log y aquí muestro el mensaje de error
+    //el error se guarda en el log y aqui se muestra el mensaje
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
@@ -341,7 +341,7 @@ try {
         </header>
 
         <main>
-            <!-- Pop up de mensajes. se cierra con el botón sin usar JavaScript -->
+            <!--pop up de mensajes se cierra con el boton sin javascript-->
             <?php if ($error !== '' || $mensaje !== ''): ?>
                 <dialog id="popup" open>
                     <h3><?= $error !== '' ? 'Atención' : 'Aviso' ?></h3>
@@ -351,9 +351,9 @@ try {
                     </form>
                 </dialog>
 
-            <!-- Pop up de reparación en espera. el técnico ya revisó el equipo y falta el repuesto -->
+            <!--pop up de reparacion en espera el tecnico ya reviso el equipo y falta el repuesto-->
             <?php elseif ($sinStock !== null): ?>
-                <?php $_SESSION['aviso_sin_stock'][(int) $sinStock['id_reparacion']] = true; // solo se muestra una vez por sesión ?>
+                <?php $_SESSION['aviso_sin_stock'][(int) $sinStock['id_reparacion']] = true; //sale solo una vez por sesion ?>
                 <dialog id="popupSinStock" open>
                     <h3>Repuesto en espera</h3>
                     <p role="status">
@@ -373,7 +373,7 @@ try {
                     </form>
                 </dialog>
 
-            <!-- Pop up de la oferta: la reparación cuesta más del 50% del teléfono nuevo -->
+            <!--pop up de la oferta cuando reparar cuesta mas de la mitad del cel nuevo-->
             <?php elseif ($oferta !== null): ?>
                 <dialog id="popupOferta" open>
                     <h3>Te ofrecemos un teléfono nuevo</h3>
@@ -398,7 +398,7 @@ try {
 
 
             <section>
-                <!-- el cliente escoje su nombre, la cedula va escondida en el value del select -->
+                <!--el cliente escoje su nombre la cedula va escondida en el value del select-->
                 <h2>Consultar mis reparaciones</h2>
                 <form action="cliente.php" method="get">
                     <label for="clienteElegido">Cliente:</label>
@@ -418,7 +418,7 @@ try {
             <?php if ($cliente !== null): ?>
 
             <section>
-                <!-- datos del cliente q se escogio -->
+                <!--datos del cliente que se escogio-->
                 <h2>Mis datos</h2>
                 <div>
                     <h3>Cliente</h3>
@@ -440,7 +440,7 @@ try {
 
 
             <section>
-                <!-- todas sus reparaciones con estado, costo y fecha estimada -->
+                <!--todas sus reparaciones con estado costo y fecha estimada-->
                 <h2>Mis reparaciones</h2>
                 <table>
                     <thead>
@@ -474,7 +474,7 @@ try {
                                 <td><?= Guion($fila['fecha_llegada_repuesto']) ?></td>
                                 <td><?= Estacotizada($fila) && (float) $fila['costo_reparacion'] > 0 && $fila['estado'] !== 'Teléfono Aceptado' ? Guion($fila['entrega_estimada']) : '-' ?></td>
                                 <td>
-                                    <!-- Entregado o Teléfono Aceptado: fecha real de entrega. Reparado: fecha en que se marcó como reparado. -->
+                                    <!--entregado o telefono aceptado muestra la fecha real de entrega reparado muestra cuando se termino-->
                                     <?php if (in_array($fila['estado'], ['Entregado', 'Teléfono Aceptado'], true)): ?>
                                         <?= Guion($fila['fecha_entrega']) ?>
                                     <?php elseif ($fila['estado'] === 'Reparado'): ?>
@@ -520,7 +520,7 @@ try {
 
 
             <section>
-                <!-- aqui deja su cel: marca, modelo, color y la falla -->
+                <!--aqui deja su cel marca modelo color y la falla-->
                 <h2>Solicitar reparación</h2>
                 <p>Recibimos cualquier marca y modelo. Un técnico revisará tu equipo y, si hace falta esperar un repuesto, te avisaremos la fecha de llegada.</p>
                 <form action="cliente.php" method="post">
@@ -561,16 +561,16 @@ try {
 
                     <button type="submit">Enviar solicitud</button>
                 </form>
-                <!-- Filtro marca -> modelo: los modelos de cada marca salen del inventario -->
+                <!--filtro de marca a modelo los modelos salen del inventario-->
                 <script>
                     (function () {
                         var catalogo = <?= json_encode($catalogo, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
                         var marca = document.getElementById('marcaTel');
-                        var modelo = document.getElementById('modeloTel'); // se escribe libremente
+                        var modelo = document.getElementById('modeloTel'); //aqui se escribe libre
 
                         var lista = document.getElementById('listaModelos');
 
-                        // Sugiere los modelos de la marca escrita; el cliente puede escribir otro distinto.
+                        //sugiere modelos de la marca que puso igual puede escribir otro
                         function sugerir() {
                             var clave = Object.keys(catalogo).find(function (m) {
                                 return m.toLowerCase() === marca.value.trim().toLowerCase();
@@ -590,7 +590,7 @@ try {
             <?php endif; ?>
 
         </main>
-        <!-- Pop up de confirmación (reemplaza el cuadro del navegador) -->
+        <!--pop up para confirmar en vez del cuadrito del navegador-->
         <dialog id="popupConfirmar">
             <h3>Confirmar</h3>
             <p id="popupConfirmarTexto"></p>
@@ -601,7 +601,7 @@ try {
         </dialog>
 
         <script>
-            // Los formularios con data-confirmar piden confirmación en el pop up antes de enviarse.
+            //los forms que tienen confirmar preguntan en el pop up antes de mandarse
             (function () {
                 var dialogo = document.getElementById('popupConfirmar');
                 var texto = document.getElementById('popupConfirmarTexto');
@@ -611,7 +611,7 @@ try {
                     formulario.addEventListener('submit', function (evento) {
                         evento.preventDefault();
                         if (typeof dialogo.showModal !== 'function') {
-                            // Navegador sin <dialog>: se usa la confirmación básica.
+                            //si el navegador no tiene dialog sale el confirm normal
                             if (window.confirm(formulario.dataset.confirmar)) { formulario.submit(); }
                             return;
                         }
@@ -622,7 +622,7 @@ try {
                 });
 
                 dialogo.addEventListener('close', function () {
-                    // Solo se envía si se pulsó el botón de confirmar (Esc o Cancelar no envían).
+                    //solo se manda si le dan a confirmar con esc o cancelar no
                     if (dialogo.returnValue === 'si' && pendiente) {
                         pendiente.submit();
                     }

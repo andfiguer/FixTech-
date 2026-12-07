@@ -5,13 +5,13 @@ require __DIR__ . '/conexion.php';
 
 date_default_timezone_set('America/Guayaquil');
 session_start();
-// token de la sesion, cada form lo lleva escondido para q no lo manden desde otro lado
+//token de la sesion cada form lo lleva escondido para que no lo manden desde otro lado
 $_SESSION['token'] ??= bin2hex(random_bytes(32));
 $mensaje = $_SESSION['mensaje'] ?? '';
 unset($_SESSION['mensaje']);
-// Comentarios hechos por nuestra auditoria personal (Andy y Jeremy). Para nuestro proyecto de XAMMP - PHP 
+//comentarios de andy y jeremy proyecto en xampp con php
 
-// Variables que usa el HTML..
+//variables que usa el html
 $error = '';
 $entrada = [];
 $tecnicos = [];
@@ -24,46 +24,46 @@ $estadosCotizables = ['Asignada', 'Sin Stock', 'Cotizada'];
 
 
 
-// Texto especial a un texto aceptado para HTML
+//pasa los caracteres raros a texto que acepta el html
 function escapar(string $texto): string
 {
     return htmlspecialchars($texto, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
 
-// Muestra cualquier valor de la BD. Si viene NULL muestra vacío.
+//muestra lo que venga de la bd si es null sale vacio
 function mostrar(mixed $valor): string
 {
     return $valor === null ? '' : escapar((string) $valor);
 }
 
-// Muestra guines en campso vacios.
+//pone guion en los campos vacios
 function Guion(mixed $valor): string
 {
     $texto = $valor === null ? '' : trim((string) $valor);
     return $texto === '' ? '-' : escapar($texto);
 }
 
-// Una reparacion tiene cotización si no está en Solicitada, Asignada o Cancelada.
+//esta cotizada si no esta en solicitada asignada o cancelada
 function estaCotizada(array $fila): bool
 {
     return !in_array($fila['estado'], ['Solicitada', 'Asignada', 'Cancelada'], true);
 }
 
-// Cotización real es cuando ya se ha cotizado y tiene costo. en el caso de 'No hay repuesto' el costo es 0 hasta cotizar nuevamente.
+//cotizacion real es cuando ya tiene costo si es no hay repuesto el costo queda en 0 hasta volver a cotizar
 function tieneCotizacion(array $fila): bool
 {
     return estaCotizada($fila) && (float) $fila['costo_reparacion'] > 0;
 }
 
-// Muestra un valor como dinero: $0.00
+//para que salga como plata con el signo de dolar
 function dinero(mixed $valor): string
 {
     return '$' . number_format((float) $valor, 2, '.', '');
 }
 
 
-// Lee un id (entero mayor o igual a 1) del formulario.
+//lee un id del form tiene que ser un numero desde 1 para arriba
 function leerId(array $datos, string $campo): int
 {
     $id = filter_var($datos[$campo] ?? '', FILTER_VALIDATE_INT, [
@@ -76,7 +76,7 @@ function leerId(array $datos, string $campo): int
 }
 
 
-// Lee la fecha de llegada del repuesto (AAAA-MM-DD). No puede ser anterior a hoy.
+//lee la fecha de llegada del repuesto no puede ser antes de hoy y tiene que ser lunes
 function leerFechaLlegada(array $datos): string
 {
     $texto = $datos['fecha_llegada'] ?? '';
@@ -95,7 +95,7 @@ function leerFechaLlegada(array $datos): string
 }
 
 
-// Busca la reparación y comprueba que sea del técnico que envía el formulario.
+//busca la reparaicon y revisa que sea del tecnico que manda el form
 function buscarReparacion(PDO $pdo, int $idReparacion, int $idTecnico): array
 {
     $consulta = $pdo->prepare('SELECT * FROM reparaciones WHERE id_reparacion = ? AND id_tecnico = ?');
@@ -117,24 +117,24 @@ try {
 
         try {
             $token = $entrada['token'] ?? null;
-            // si el token no es igual al de la sesion no deja seguir
+            //si el token no es igual al de la sesion no deja seguir
             if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
                 throw new InvalidArgumentException('Recarga la página y vuelve a enviar el formulario.');
             }
 
-            // Todas las acciones necesitan el técnico y la reparación.
+            //todas las acciones piden el tecnico y la reparacion
             $idTecnico = leerId($entrada, 'id_tecnico');
             $idReparacion = leerId($entrada, 'id_reparacion');
             $reparacion = buscarReparacion($pdo, $idReparacion, $idTecnico);
 
             switch ($entrada['accion'] ?? '') {
                 case 'cotizar':
-                    // El técnico revisa el equipo y registra el repuesto, la mano de obra y los días.
+                    //el tecnico revisa el equipo y pone repuesto mano de obra y dias
                     if (!in_array($reparacion['estado'], $estadosCotizables, true)) {
                         throw new InvalidArgumentException('Solo se cotiza una reparación asignada, sin stock o ya cotizada.');
                     }
 
-                    // C) No hay el repuesto en inventario: no hay mano de obra ni días, solo fecha de llegada y nota.
+                    //caso c no hay repuesto no va mano de obra ni dias solo fecha de llegada y la nota
                     if (($entrada['id_repuesto'] ?? '') === 'sin_repuesto') {
                         $nota = $entrada['nota_tecnica'] ?? '';
                         $nota = is_string($nota) ? trim($nota) : '';
@@ -177,14 +177,14 @@ try {
                         throw new InvalidArgumentException('La nota técnica admite hasta 500 caracteres.');
                     }
 
-                    // Datos del repuesto elegido
+                    //datos del repuesto que se escogio
                     $consulta = $pdo->prepare("SELECT nombre, precio, stock FROM productos WHERE id_producto = ? AND categoria = 'Repuesto'");
                     $consulta->execute([$idRepuesto]);
                     $repuesto = $consulta->fetch();
                     if (!$repuesto) {
                         throw new InvalidArgumentException('El repuesto elegido no existe.');
                     }
-                    // El repuesto debe ser de la marca y el modelo del equipo.
+                    //el repuesto tiene que ser de la misma marca y modelo del equipo
                     $consulta = $pdo->prepare('SELECT marca, modelo FROM productos WHERE id_producto = ?');
                     $consulta->execute([$idRepuesto]);
                     $datosRepuesto = $consulta->fetch();
@@ -193,10 +193,10 @@ try {
                         throw new InvalidArgumentException('Ese repuesto no es de la marca y modelo del equipo. Si no hay repuesto, elige "No hay repuesto".');
                     }
 
-                    // costo total = precio del repuesto + mano de obra
+                    //el costo es el precio del repuesto mas la mano de obra
                     $costo = round((float) $repuesto['precio'] + $manoObra, 2);
 
-                    // Teléfono nuevo del mismo modelo (tabla referencial = productos de categoría Teléfono)
+                    //cel nuevo del mismo modelo la tabla referencial son los productos de categoria telefono
                     $consulta = $pdo->prepare("SELECT id_producto, nombre, precio FROM productos WHERE categoria = 'Telefono' AND modelo = ? AND stock > 0 ORDER BY precio LIMIT 1");
                     $consulta->execute([$reparacion['modelo_telefono_cliente']]);
                     $telefono = $consulta->fetch();
@@ -207,15 +207,15 @@ try {
                     $idTelefonoOfrecido = null;
                     $fechaLlegada = null;
 
-                    // B) El repuesto existe pero no tiene stock: la fecha de llegada es obligatoria.
-                    // A) Con stock no se pide fecha de llegada.
+                    //caso b hay repuesto pero sin stock ahi si toca poner fecha de llegada
+                    //caso a con stock no se pide fecha
                     if ((int) $repuesto['stock'] < 1) {
                         $fechaLlegada = leerFechaLlegada($entrada);
                     }
 
-                    // regla del 50, si el costo pasa la mitad del cel nuevo se le ofrece el cambio al cliente
+                    //regla del 50 porciento si el costo pasa la mitad del cel nuevo se le ofrece el cambio al cliente
                     if ($telefono && $costo > (float) $telefono['precio'] * 0.5) {
-                        // Validación del 50%: conviene ofrecer un teléfono nuevo.
+                        //aqui conviene ofrecer el cel nuevo
                         $aplicaOferta = 1;
                         $idTelefonoOfrecido = (int) $telefono['id_producto'];
                         $decision = 'Pendiente';
@@ -223,14 +223,14 @@ try {
                             . $telefono['nombre'] . ' nuevo (' . dinero($telefono['precio']) . '). '
                             . 'Se le ofrecerá al cliente el teléfono nuevo.';
                     } elseif ($fechaLlegada !== null) {
-                        // No hay repuesto en stock: queda en espera hasta la fecha de llegada.
+                        //sin stock queda en espera hasta que llegue el repuesto
                         $estado = 'Sin Stock';
                         $_SESSION['mensaje'] = 'No hay stock de ' . $repuesto['nombre'] . '. La reparación queda en espera hasta el ' . $fechaLlegada . '.';
                     } else {
                         $_SESSION['mensaje'] = 'Cotización guardada: ' . dinero($costo) . ' en ' . $dias . ' día(s).';
                     }
 
-                    // Guardo el repuesto y la cotización juntos.
+                    //guardo el repuesto y la cotizacion juntos
                     $pdo->beginTransaction();
 
                     $borrar = $pdo->prepare('DELETE FROM detalle_reparacion_repuestos WHERE id_reparacion = ?');
@@ -250,7 +250,7 @@ try {
 
 
                 case 'iniciar':
-                    // Empieza la reparación solo si el cliente aceptó reparar y hay repuesto.
+                    //empieza solo si el cliente acepto reparar y hay repuesto
                     if (!in_array($reparacion['estado'], ['Cotizada', 'Sin Stock'], true)) {
                         throw new InvalidArgumentException('Solo se inicia una reparación cotizada o que estaba sin stock.');
                     }
@@ -264,8 +264,8 @@ try {
                         throw new InvalidArgumentException('Primero registra la cotización con el repuesto.');
                     }
 
-                    // Revisa si algún repuesto no alcanza. Al stock se le restan los repuestos que ya usan
-                    // otras reparaciones que están En Reparación (todavía no se dieron de baja).
+                    //revisa si algun repuesto no alcanza al stock se le restan los que ya usan
+                    //otras reparaciones que estan en reparacion y todavia no se dan de baja
                     $consulta = $pdo->prepare(
                         'SELECT p.nombre FROM detalle_reparacion_repuestos d JOIN productos p ON p.id_producto = d.id_producto '
                         . 'WHERE d.id_reparacion = ? AND (p.stock - COALESCE((SELECT SUM(d2.cantidad) FROM detalle_reparacion_repuestos d2 '
@@ -289,7 +289,7 @@ try {
 
 
                 case 'terminar':
-                    // Al terminar se da de baja el repuesto del inventario.
+                    //al terminar se da de baja el repusto
                     if ($reparacion['estado'] !== 'En Reparación') {
                         throw new InvalidArgumentException('Solo se termina una reparación que está en reparación.');
                     }
@@ -303,7 +303,7 @@ try {
                     $consulta->execute([$idReparacion]);
                     $usados = $consulta->fetchAll();
 
-                    // el AND stock >= ? es para q el stock nunca quede en negativo
+                    //solo descuenta si alcanza asi el stock nunca queda en negativo
                     $descontar = $pdo->prepare('UPDATE productos SET stock = stock - ? WHERE id_producto = ? AND stock >= ?');
                     $movimiento = $pdo->prepare(
                         "INSERT INTO movimientos_inventario (id_producto, tipo_movimiento, cantidad, fecha_movimiento, observacion) "
@@ -330,27 +330,27 @@ try {
                     throw new InvalidArgumentException('Acción no válida.');
             }
 
-            // redirijo con 303 asi si recargan la pagina no se manda otra vez el form
+            //rediriads asi si recargan la pagina no se manda otra vez el forms
             header('Location: tecnico.php?tecnico=' . $idTecnico, true, 303);
             exit;
 
         } catch (InvalidArgumentException $exception) {
             if ($pdo->inTransaction()) {
-                $pdo->rollBack(); // Deshace lo que se alcanzó a guardar
+                $pdo->rollBack(); //deshace lo que alcanzo a guardar
             }
             http_response_code(422);
             $error = $exception->getMessage();
-            $_GET['tecnico'] = $entrada['id_tecnico'] ?? ''; // Mantener el técnico elegido
+            $_GET['tecnico'] = $entrada['id_tecnico'] ?? ''; //para que no se pierda el tecnico que estaba
         }
     }
 
-    // Técnicos activos para el selector
+    //tecnicos activos para el selec
     $tecnicos = $pdo->query(
         'SELECT id_tecnico, nombre, apellido, especialidad FROM tecnicos WHERE activo = 1 ORDER BY nombre, apellido'
     )->fetchAll();
 
     $idElegido = filter_var($_GET['tecnico'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-    // busco cual tecnico se escogio en el select
+    //busco cual tecnico se escogio en el select
     foreach ($tecnicos as $tecnico) {
         if ((int) $tecnico['id_tecnico'] === $idElegido) {
             $tecnicoActual = $tecnico;
@@ -358,7 +358,7 @@ try {
     }
 
     if ($tecnicoActual !== null) {
-        // Reparaciones del técnico con sus fechas y la entrega estimada
+        //reparaciones del tecnico con fechas y la entrega estimada
         $consulta = $pdo->prepare(
             "SELECT r.id_reparacion, CONCAT(c.nombre, ' ', c.apellido) AS cliente, c.telefono, "
             . 'r.marca_telefono, r.modelo_telefono_cliente, r.color_telefono, r.accesorios_incluidos, r.falla_reportada, '
@@ -372,7 +372,7 @@ try {
         );
         $consulta->execute([$idElegido]);
 
-        // Separo las activas del historial
+        //separo las activas del historial
         foreach ($consulta->fetchAll() as $fila) {
             if (in_array($fila['estado'], $estadosActivos, true)) {
                 $activas[] = $fila;
@@ -381,14 +381,14 @@ try {
             }
         }
 
-        // todos los repuestos para el select de cotizar y la tabla de abajo
+        //todos los repuestos para el select de cotizar y la tabla de abajo
         $repuestos = $pdo->query(
             "SELECT id_producto, nombre, marca, modelo, stock, precio, ubicacion_fisica FROM productos WHERE categoria = 'Repuesto' ORDER BY modelo, nombre"
         )->fetchAll();
     }
 
 } catch (PDOException $exception) {
-    // Guardamos el error en log y aquí muestro el mensaje de error
+    //el error se guarda en el log y aqui se muestra el mensaje
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
@@ -397,7 +397,7 @@ try {
     $error = 'Falla en la consulta a la base de datos.';
 }
 
-// [Aquí cuento las reparaciones para el resumen]
+//aqui cuento las reparaciones para el resumen
 $totalSinStock = 0;
 $totalEnReparacion = 0;
 foreach ($activas as $fila) {
@@ -429,7 +429,7 @@ foreach ($activas as $fila) {
         </header>
 
         <main>
-            <!-- Pop up de mensajes: -->
+            <!--pop up de mensajes-->
             <?php if ($error !== '' || $mensaje !== ''): ?>
                 <dialog id="popup" open>
                     <h3><?= $error !== '' ? 'Atención' : 'Aviso' ?></h3>
@@ -442,7 +442,7 @@ foreach ($activas as $fila) {
 
 
             <section>
-                <!-- aqui el tecnico escoje su nombre y ve solo lo suyo -->
+                <!--aqui el tecnico escoje su nombre y ve solo lo suyo-->
                 <h2>Seleccionar técnico</h2>
                 <form action="tecnico.php" method="get">
                     <label for="tecnicoElegido">Técnico:</label>
@@ -462,7 +462,7 @@ foreach ($activas as $fila) {
             <?php if ($tecnicoActual !== null): ?>
 
             <section>
-                <!-- tarjetitas del resumen, el estilo sale del css (section > div) -->
+                <!--tarjetitas del resumen el estilo esta en el css-->
                 <h2>Resumen de <?= escapar($tecnicoActual['nombre'] . ' ' . $tecnicoActual['apellido']) ?></h2>
                 <div>
                     <h3>Reparaciones activas</h3>
@@ -484,7 +484,7 @@ foreach ($activas as $fila) {
 
 
             <section>
-                <!-- reparaciones activas con los botones de iniciar y terminar -->
+                <!--reparaciones activas con los botones de iniciar y terminar-->
                 <h2>Reparaciones asignadas</h2>
                 <table>
                     <thead>
@@ -555,7 +555,7 @@ foreach ($activas as $fila) {
 
 
             <section>
-                <!-- form para cotizar, los campos cambian segun el repuesto q se escoja (ver script de abajo) -->
+                <!--form para cotizar los campos cambian segun el repuesto que se escoja ver script de abajo-->
                 <h2>Cotizar reparación</h2>
                 <form action="tecnico.php" method="post">
                     <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
@@ -615,7 +615,7 @@ foreach ($activas as $fila) {
 
 
             <section>
-                <!-- las q ya se terminaron o se entregaron -->
+                <!--las que ya se terminaron o se entregaron-->
                 <h2>Historial de reparaciones</h2>
                 <table>
                     <thead>
@@ -660,7 +660,7 @@ foreach ($activas as $fila) {
 
 
             <section>
-                <!-- para q el tecnico vea q hay en stock antes de cotizar -->
+                <!--para que el tecnico vea que hay en stock antes de cotizar-->
                 <h2>Repuestos en inventario</h2>
                 <table>
                     <thead>
@@ -696,7 +696,7 @@ foreach ($activas as $fila) {
             <?php endif; ?>
 
         </main>
-        <!-- Pop up de confirmacion-->
+        <!--pop up para confirmar-->
         <dialog id="popupConfirmar">
             <h3>Confirmar</h3>
             <p id="popupConfirmarTexto"></p>
@@ -707,7 +707,7 @@ foreach ($activas as $fila) {
         </dialog>
 
         <script>
-            // En este caso los formularios con data confirmar piden confirmación en el pop up antes de enviarse.
+            //los forms que tienen confirmar preguntan en el pop up antes de mandarse
             (function () {
                 var dialogo = document.getElementById('popupConfirmar');
                 var texto = document.getElementById('popupConfirmarTexto');
@@ -717,7 +717,7 @@ foreach ($activas as $fila) {
                     formulario.addEventListener('submit', function (evento) {
                         evento.preventDefault();
                         if (typeof dialogo.showModal !== 'function') {
-                            // Navegador sin <dialog>: se usa la confirmación básica.
+                            //si el navegador no tiene dialog sale el confirm normal
                             if (window.confirm(formulario.dataset.confirmar)) { formulario.submit(); }
                             return;
                         }
@@ -728,7 +728,7 @@ foreach ($activas as $fila) {
                 });
 
                 dialogo.addEventListener('close', function () {
-                    // Solo se envia si se pulso el botón de confirmar .
+                    //solo se manda si le dan a confirmar
                     if (dialogo.returnValue === 'si' && pendiente) {
                         pendiente.submit();
                     }
@@ -738,10 +738,10 @@ foreach ($activas as $fila) {
             })();
         </script>
         <script>
-            // El formulario de cotizar cambia según el caso:
-            // A) repuesto con stock mano de obra y días.
-            // B) repuesto sin stock mano de obra, días y fecha de llegada.
-            // C) No hay repuesto solo fecha de llegada y nota técnica.
+            //el form de cotizar cambia segun el caso
+            //a repuesto con stock mano de obra y dias
+            //b repuesto sin stock mano de obra dias y fecha de llegada
+            //c no hay repuesto solo fecha de llegada y nota tecnica
             (function () {
                 var reparacion = document.getElementById('reparacionCotizar');
                 var repuesto = document.getElementById('repuestoCotizar');
@@ -750,7 +750,7 @@ foreach ($activas as $fila) {
                 var fecha = document.getElementById('fechaLlegada');
                 var nota = document.getElementById('notaTecnica');
 
-                // Copia de los repuestos para poder filtrarlos por el equipo elegido.
+                //copia de los repuestos para filtrarlos por el equipo que se escogio
                 var todos = Array.from(repuesto.options).filter(function (o) { return o.dataset.modelo !== undefined; });
                 var placeholder = repuesto.options[0];
                 var sinRepuesto = repuesto.querySelector('option[value="sin_repuesto"]');
@@ -761,7 +761,7 @@ foreach ($activas as $fila) {
                     if (!activo) { campo.value = ''; }
                 }
 
-                // prende o apaga los campos segun si hay stock o no hay repuesto
+                //prende o apaga los campos segun si hay stock o no hay repuesto
                 function ajustarCampos() {
                     var valor = repuesto.value;
                     if (valor === 'sin_repuesto') {
@@ -779,7 +779,7 @@ foreach ($activas as $fila) {
                     usar(fecha, sinStock, true);
                 }
 
-                // solo muestra los repuestos de la misma marca y modelo del equipo
+                //solo muestra los repuestos de la misma marca y modelo del equipo
                 function filtrarRepuestos() {
                     var elegida = reparacion.options[reparacion.selectedIndex];
                     var marca = (elegida.dataset.marca || '').trim().toLowerCase();
