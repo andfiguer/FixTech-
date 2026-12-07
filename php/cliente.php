@@ -5,6 +5,7 @@ require __DIR__ . '/conexion.php';
 // Comentarios hechos por nuestra auditoria personal (Andy y Jeremy). Para nuestro proyecto de XAMMP - PHP 
 date_default_timezone_set('America/Guayaquil');
 session_start();
+// token de la sesion para los formularios
 $_SESSION['token'] ??= bin2hex(random_bytes(32));
 $mensaje = $_SESSION['mensaje'] ?? '';
 unset($_SESSION['mensaje']);
@@ -108,6 +109,7 @@ try {
 
         try {
             $token = $entrada['token'] ?? null;
+            // comparo el token, si no coincide no se hace nada
             if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
                 throw new InvalidArgumentException('Recarga la página y vuelve a enviar el formulario.');
             }
@@ -153,6 +155,7 @@ try {
                         throw new InvalidArgumentException('Describe la falla (hasta 500 caracteres).');
                     }
 
+                    // guardo la solicitud, el estado queda en Solicitada por defecto en la bd
                     $insertar = $pdo->prepare(
                         'INSERT INTO reparaciones (id_cliente, marca_telefono, modelo_telefono_cliente, color_telefono, accesorios_incluidos, falla_reportada, fecha_ingreso) '
                         . 'VALUES (?, ?, ?, ?, ?, ?, CURDATE())' // Los ? son los valores en mi arreglo
@@ -188,6 +191,7 @@ try {
                         // Se entrega el teléfono nuevo: se da de baja del inventario.
                         $pdo->beginTransaction();
 
+                        // si acepta el cel nuevo se descuenta 1 del inventario
                         $descontar = $pdo->prepare('UPDATE productos SET stock = stock - 1 WHERE id_producto = ? AND stock >= 1');
                         $descontar->execute([$reparacion['id_telefono_ofrecido']]);
                         if ($descontar->rowCount() !== 1) {
@@ -236,6 +240,7 @@ try {
                     throw new InvalidArgumentException('Acción no válida.');
             }
 
+            // 303 para q no se reenvie el form con f5
             header('Location: cliente.php?cedula=' . urlencode($cedula), true, 303);
             exit;
 
@@ -393,6 +398,7 @@ try {
 
 
             <section>
+                <!-- el cliente escoje su nombre, la cedula va escondida en el value del select -->
                 <h2>Consultar mis reparaciones</h2>
                 <form action="cliente.php" method="get">
                     <label for="clienteElegido">Cliente:</label>
@@ -412,6 +418,7 @@ try {
             <?php if ($cliente !== null): ?>
 
             <section>
+                <!-- datos del cliente q se escogio -->
                 <h2>Mis datos</h2>
                 <div>
                     <h3>Cliente</h3>
@@ -433,6 +440,7 @@ try {
 
 
             <section>
+                <!-- todas sus reparaciones con estado, costo y fecha estimada -->
                 <h2>Mis reparaciones</h2>
                 <table>
                     <thead>
@@ -512,6 +520,7 @@ try {
 
 
             <section>
+                <!-- aqui deja su cel: marca, modelo, color y la falla -->
                 <h2>Solicitar reparación</h2>
                 <p>Recibimos cualquier marca y modelo. Un técnico revisará tu equipo y, si hace falta esperar un repuesto, te avisaremos la fecha de llegada.</p>
                 <form action="cliente.php" method="post">

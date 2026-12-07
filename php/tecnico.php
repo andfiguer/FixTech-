@@ -5,6 +5,7 @@ require __DIR__ . '/conexion.php';
 
 date_default_timezone_set('America/Guayaquil');
 session_start();
+// token de la sesion, cada form lo lleva escondido para q no lo manden desde otro lado
 $_SESSION['token'] ??= bin2hex(random_bytes(32));
 $mensaje = $_SESSION['mensaje'] ?? '';
 unset($_SESSION['mensaje']);
@@ -116,6 +117,7 @@ try {
 
         try {
             $token = $entrada['token'] ?? null;
+            // si el token no es igual al de la sesion no deja seguir
             if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
                 throw new InvalidArgumentException('Recarga la página y vuelve a enviar el formulario.');
             }
@@ -191,6 +193,7 @@ try {
                         throw new InvalidArgumentException('Ese repuesto no es de la marca y modelo del equipo. Si no hay repuesto, elige "No hay repuesto".');
                     }
 
+                    // costo total = precio del repuesto + mano de obra
                     $costo = round((float) $repuesto['precio'] + $manoObra, 2);
 
                     // Teléfono nuevo del mismo modelo (tabla referencial = productos de categoría Teléfono)
@@ -210,6 +213,7 @@ try {
                         $fechaLlegada = leerFechaLlegada($entrada);
                     }
 
+                    // regla del 50, si el costo pasa la mitad del cel nuevo se le ofrece el cambio al cliente
                     if ($telefono && $costo > (float) $telefono['precio'] * 0.5) {
                         // Validación del 50%: conviene ofrecer un teléfono nuevo.
                         $aplicaOferta = 1;
@@ -299,6 +303,7 @@ try {
                     $consulta->execute([$idReparacion]);
                     $usados = $consulta->fetchAll();
 
+                    // el AND stock >= ? es para q el stock nunca quede en negativo
                     $descontar = $pdo->prepare('UPDATE productos SET stock = stock - ? WHERE id_producto = ? AND stock >= ?');
                     $movimiento = $pdo->prepare(
                         "INSERT INTO movimientos_inventario (id_producto, tipo_movimiento, cantidad, fecha_movimiento, observacion) "
@@ -325,6 +330,7 @@ try {
                     throw new InvalidArgumentException('Acción no válida.');
             }
 
+            // redirijo con 303 asi si recargan la pagina no se manda otra vez el form
             header('Location: tecnico.php?tecnico=' . $idTecnico, true, 303);
             exit;
 
@@ -344,6 +350,7 @@ try {
     )->fetchAll();
 
     $idElegido = filter_var($_GET['tecnico'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    // busco cual tecnico se escogio en el select
     foreach ($tecnicos as $tecnico) {
         if ((int) $tecnico['id_tecnico'] === $idElegido) {
             $tecnicoActual = $tecnico;
@@ -374,6 +381,7 @@ try {
             }
         }
 
+        // todos los repuestos para el select de cotizar y la tabla de abajo
         $repuestos = $pdo->query(
             "SELECT id_producto, nombre, marca, modelo, stock, precio, ubicacion_fisica FROM productos WHERE categoria = 'Repuesto' ORDER BY modelo, nombre"
         )->fetchAll();
@@ -434,6 +442,7 @@ foreach ($activas as $fila) {
 
 
             <section>
+                <!-- aqui el tecnico escoje su nombre y ve solo lo suyo -->
                 <h2>Seleccionar técnico</h2>
                 <form action="tecnico.php" method="get">
                     <label for="tecnicoElegido">Técnico:</label>
@@ -453,6 +462,7 @@ foreach ($activas as $fila) {
             <?php if ($tecnicoActual !== null): ?>
 
             <section>
+                <!-- tarjetitas del resumen, el estilo sale del css (section > div) -->
                 <h2>Resumen de <?= escapar($tecnicoActual['nombre'] . ' ' . $tecnicoActual['apellido']) ?></h2>
                 <div>
                     <h3>Reparaciones activas</h3>
@@ -474,6 +484,7 @@ foreach ($activas as $fila) {
 
 
             <section>
+                <!-- reparaciones activas con los botones de iniciar y terminar -->
                 <h2>Reparaciones asignadas</h2>
                 <table>
                     <thead>
@@ -544,6 +555,7 @@ foreach ($activas as $fila) {
 
 
             <section>
+                <!-- form para cotizar, los campos cambian segun el repuesto q se escoja (ver script de abajo) -->
                 <h2>Cotizar reparación</h2>
                 <form action="tecnico.php" method="post">
                     <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
@@ -603,6 +615,7 @@ foreach ($activas as $fila) {
 
 
             <section>
+                <!-- las q ya se terminaron o se entregaron -->
                 <h2>Historial de reparaciones</h2>
                 <table>
                     <thead>
@@ -647,6 +660,7 @@ foreach ($activas as $fila) {
 
 
             <section>
+                <!-- para q el tecnico vea q hay en stock antes de cotizar -->
                 <h2>Repuestos en inventario</h2>
                 <table>
                     <thead>
@@ -747,6 +761,7 @@ foreach ($activas as $fila) {
                     if (!activo) { campo.value = ''; }
                 }
 
+                // prende o apaga los campos segun si hay stock o no hay repuesto
                 function ajustarCampos() {
                     var valor = repuesto.value;
                     if (valor === 'sin_repuesto') {
@@ -764,6 +779,7 @@ foreach ($activas as $fila) {
                     usar(fecha, sinStock, true);
                 }
 
+                // solo muestra los repuestos de la misma marca y modelo del equipo
                 function filtrarRepuestos() {
                     var elegida = reparacion.options[reparacion.selectedIndex];
                     var marca = (elegida.dataset.marca || '').trim().toLowerCase();
