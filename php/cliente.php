@@ -24,7 +24,6 @@ $estadosCancelables = ['Solicitada', 'Asignada', 'Sin Stock', 'Cotizada'];
 
 
 
-
 //pasa los caracteres raros a texto que acepta el html
 function escapar(string $texto): string
 {
@@ -143,7 +142,7 @@ try {
                     if ($conocido) {
                         $marca = $conocido['marca'];
                         $modelo = $conocido['modelo'];
-                    }
+                    } 
 
                     if (!preg_match('/\A[\p{L}\p{M} ]{1,40}\z/u', $color)) {
                         throw new InvalidArgumentException('El color solo admite letras y espacios.');

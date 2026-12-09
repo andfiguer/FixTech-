@@ -159,7 +159,8 @@ try {
 
                     $idRepuesto = leerId($entrada, 'id_repuesto');
 
-                    $manoObra = filter_var($entrada['mano_obra'] ?? '', FILTER_VALIDATE_FLOAT);
+                    $manoObraTexto = is_string($entrada['mano_obra'] ?? null) ? str_replace(',', '.', trim($entrada['mano_obra'])) : '';
+                    $manoObra = filter_var($manoObraTexto, FILTER_VALIDATE_FLOAT);
                     if ($manoObra === false || $manoObra < 0 || $manoObra > 99999) {
                         throw new InvalidArgumentException('La mano de obra debe ser un valor desde 0.');
                     }
@@ -197,8 +198,8 @@ try {
                     $costo = round((float) $repuesto['precio'] + $manoObra, 2);
 
                     //cel nuevo del mismo modelo la tabla referencial son los productos de categoria telefono
-                    $consulta = $pdo->prepare("SELECT id_producto, nombre, precio FROM productos WHERE categoria = 'Telefono' AND modelo = ? AND stock > 0 ORDER BY precio LIMIT 1");
-                    $consulta->execute([$reparacion['modelo_telefono_cliente']]);
+                    $consulta = $pdo->prepare("SELECT id_producto, nombre, precio FROM productos WHERE categoria = 'Telefono' AND marca = ? AND modelo = ? AND stock > 0 ORDER BY precio LIMIT 1");
+                    $consulta->execute([$reparacion['marca_telefono'], $reparacion['modelo_telefono_cliente']]);
                     $telefono = $consulta->fetch();
 
                     $estado = 'Cotizada';

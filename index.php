@@ -81,8 +81,7 @@ try {
             if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
                 throw new InvalidArgumentException('Recarga la página y vuelve a enviar el formulario.');
             }
-
-            
+   
             switch ($entrada['accion'] ?? ''){
                 
 
@@ -104,10 +103,10 @@ try {
 
                     // Aqui valido mis campos de cliente por ejemplo nombre, apellido , cedula y telefono.
                     if (!preg_match('/\A[\p{L}\p{M} ]{1,80}\z/u', $nombre)) {
-                        throw new InvalidArgumentException('Escribe los nombres con espaciado y sin caracteres especiales');
+                        throw new InvalidArgumentException('Escribe los nombres con espaciado y sin caracteres especiales/numeros');
                     }
                     if (!preg_match('/\A[\p{L}\p{M} ]{1,80}\z/u', $apellido)) {
-                        throw new InvalidArgumentException('Escribe los apellidos con espaciado y sin caracteres especiales ');
+                        throw new InvalidArgumentException('Escribe los apellidos con espaciado y sin caracteres especiales/numeros ');
                     }
                     if (!preg_match('/\A\d{10}\z/', $cedula)) {
                         throw new InvalidArgumentException('La cédula debe tener exactamente 10 dígitos.');
@@ -162,7 +161,7 @@ try {
                     $revisar->execute([$idCliente]);
                    
                     if ((int) $revisar->fetchColumn() > 0) {
-                        throw new InvalidArgumentException('No se puede eliminar: el cliente tiene reparaciones registradas.');
+                        throw new InvalidArgumentException('No se puede eliminar ya que el cliente tiene reparaciones registradas.');
                     }
 
                     // Aqui es un DELETE ya que  busca la cedula del cliente y la elimina de la bae de datos. 
@@ -191,10 +190,10 @@ try {
                     $especialidad = is_string($especialidad) ? trim($especialidad) : '';
                      
                     if (!preg_match('/\A[\p{L}\p{M} ]{1,80}\z/u', $nombre)) {
-                        throw new InvalidArgumentException('Escribe los nombres con espaciado y sin caracteres especiales');
+                        throw new InvalidArgumentException('Escribe los nombres con espaciado y sin caracteres especiales/numeros');
                     }
                     if (!preg_match('/\A[\p{L}\p{M} ]{1,80}\z/u', $apellido)) {
-                        throw new InvalidArgumentException('Escribe los apellidos con espaciado y sin caracteres especiales');
+                        throw new InvalidArgumentException('Escribe los apellidos con espaciado y sin caracteres especiales/numeros');
                     }
                     if (!preg_match('/\A\d{10}\z/', $cedula)) {
                         throw new InvalidArgumentException('La cédula debe tener exactamente 10 dígitos.');
@@ -260,7 +259,7 @@ try {
                     $modelo = leerTexto($entrada, 'modeloProd');
                     $color = leerTexto($entrada, 'colorProd');
                     $ubicacion = leerTexto($entrada, 'ubicacionProd');
-                    $precio = leerTexto($entrada, 'precioProd');
+                    $precio = str_replace(',', '.', leerTexto($entrada, 'precioProd'));
 
                     // En este punto realice la validacion de la entrada de datos. 
                      if (!preg_match('/\A[\p{L}\p{M}\p{N} ]{1,120}\z/u', $nombre)) {
@@ -284,6 +283,7 @@ try {
                     if (!preg_match('/\A[\p{L}\p{M}\p{N} ]{1,100}\z/u', $ubicacion)) {
                         throw new InvalidArgumentException('La ubicación solo admite letras, números y espacios.');
                     }
+
                     $stock = filter_var($entrada['stockProd'] ?? '', FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 0, 'max_range' => 100000],
                     ]);
@@ -294,7 +294,7 @@ try {
                     }
                     
                     if (!preg_match('/\A\d{1,8}(?:\.\d{1,2})?\z/', $precio) || (float) $precio < 0.01) {
-                        throw new InvalidArgumentException('El precio debe de ser mayor a 0');
+                        throw new InvalidArgumentException('El precio debe ser mayor a 0 y tener maximo 2 decimales.');
                     }
 
                     // Aqui lo que hacmeos es guardar el producto y el movieminto junto con beginTrsanction para que 
@@ -334,6 +334,7 @@ try {
                     ]);
 
                     $fechatexto = leerTexto($entrada, 'fechaStock'); 
+                    
                     $modoprobar = isset($entrada['modoprobarLunes']);  //aqui probalos  Investigado para realizar un pequeño test cuando no es dia lunes
                     // el isset ayudae al el chekbox para habilitar que se salte la regla de lunes
 
@@ -356,13 +357,18 @@ try {
                 
                     // REGLA PROFESOR/POLITICA. Validar la fecha de lsistema (hoy) y que debe ser lunes. 
                     // obtengo la fecha de lsistema.
+
                     $hoy = date('Y-m-d');
 
-                    if ($fechatexto !== $hoy) {
-                        throw new InvalidArgumentException("La fecha de reposición debe ser la de hoy ($hoy)."); 
-                    }
-                    if (date('N') !== '1' && !$modoprobar) { // aqui valido que el primer dia y el 
-                        throw new InvalidArgumentException('El stock solo se puede reponer los lunes.');
+                    if (!$modoprobar) {
+                        //La fecha no puede ser una anterior
+                        if ($fechatexto < $hoy) {
+                            throw new InvalidArgumentException('No se puede usar una fecha anterior a la actual.');
+                        }
+                        // La fecha elegida debe ser lunes
+                        if ($fecha->format('N') !== '1') {
+                            throw new InvalidArgumentException('El stock solo se puede reponer los lunes.');
+                        }
                     }
 
                     // Confirmamos que el producto exista y traemos su nombre.
@@ -541,6 +547,7 @@ try {
                         "DELETE FROM reparaciones WHERE id_reparacion = ? AND estado NOT IN ('Entregado', 'Teléfono Aceptado')"
                     );
                     $eliminar->execute([$idReparacion]);
+                    
 
                     $pdo->commit(); // termina le commit
 
@@ -667,17 +674,20 @@ try {
     $condiciones = [];
     $parametros = [];
 
-
+    // estado
     if ($estadofiltro !== '') {
         $condiciones[] = 'r.estado = ?';
         $parametros[] = $estadofiltro;
     }
+
+    // tecnico
     if ($tecnicofiltro > 0) {
         $condiciones[] = 'r.id_tecnico = ?';
         $parametros[] = $tecnicofiltro;
     }
-    // implode une las condiciones con AND. Si no hay ninguna, no hay WHERE.
-    $where = $condiciones ? 'WHERE ' . implode(' AND ', $condiciones) : '';
+    
+    
+    $where = $condiciones ? 'WHERE ' . implode(' AND ', $condiciones) : '';  
 
     //   Consulta principal. Los repuestos van en una subconsulta que los junta
     //    en un solo texto (GROUP_CONCAT). para no repetir la fila de la reparación.
@@ -713,12 +723,12 @@ try {
     'SELECT ' .
     "COALESCE(SUM(estado IN ('Asignada', 'Sin Stock', 'Cotizada', 'En Reparación', 'Reparado') OR (estado = 'Teléfono Aceptado' AND fecha_entrega IS NULL)), 0) AS activas, " .
     "COALESCE(SUM(estado = 'Sin Stock' AND id_tecnico IS NOT NULL), 0) AS sin_stock, " .
-    "COALESCE(SUM(CASE WHEN estado = 'Entregado' THEN costo_reparacion - COALESCE((SELECT SUM(d.subtotal) FROM detalle_reparacion_repuestos d WHERE d.id_reparacion = reparaciones.id_reparacion), 0) ELSE 0 END), 0) + " .
+    "COALESCE(SUM(CASE WHEN estado = 'Entregado' THEN costo_reparacion ELSE 0 END), 0) + " .
     "COALESCE(SUM(CASE WHEN estado = 'Teléfono Aceptado' AND fecha_entrega IS NOT NULL THEN (SELECT p.precio FROM productos p WHERE p.id_producto = reparaciones.id_telefono_ofrecido) ELSE 0 END), 0) AS ganancia " .
     'FROM reparaciones'
     // activas: solo cuenta estados en proceso, es decir trabajo pendiente en el taller.
     // sin stock: cuanta sin stock con tecnico asignado.
-    // Costo menos repuesto. de entradas, mas ventas de telefonos.
+    
 )->fetch();  // esta ves sin all ya que solo devolvemos una fila. ya que solo tiene un resultado.
 
 } catch (PDOException $exception) {
@@ -741,8 +751,7 @@ $productosStockBajo = count(array_filter(
 ));
 
 // Este es el catalago de acciones que piden confirmación antes de ejecutarse.
-// Cada una define la pregunta, el texto del botón y el nombre del campo
-// donde viaja el id al formulario.
+
 $confirmables = [
     'eliminar_cliente'       => ['pregunta' => '¿Eliminar este cliente?',                  'boton' => 'Sí, eliminar', 'campo' => 'idCliente'],
     'cambiar_estado_tecnico' => ['pregunta' => '¿Desea cambiar el estado del técnico?',    'boton' => 'Sí, cambiar',  'campo' => 'id'],
@@ -790,17 +799,22 @@ if ($error !== '' || $mensaje !== '') {
         <main>
             <?php if ($error !== '' || $mensaje !== '' || $confirmacion !== null || $esLunes): ?>
                 <dialog id="popup" open>
+                    
                     <?php if ($error !== ''): ?>
                         <h3>Atención</h3>
                         <p role="alert"><?= escapar($error) ?></p>
+
                     <?php elseif ($mensaje !== ''): ?>
                         <h3>Aviso</h3>
                         <p role="status"><?= escapar($mensaje) ?></p>
+
                     <?php elseif ($confirmacion !== null): ?>
                         <h3>Confirmar acción</h3>
-                        <p role="status"><?= escapar($confirmacion['pregunta']) ?> (n.º <?= (int) $confirmacion['id'] ?>)</p>
+                        <p role="status">
+                            <?= escapar($confirmacion['pregunta']) ?> (n.º <?= (int) $confirmacion['id'] ?>)
+                        </p>
 
-                        <?php // "Sí" envía el POST con token, igual que antes. ?>
+                        <?php // "Sí" envía el POST con token de seguridad ?>
                         <form action="index.php" method="post">
                             <input type="hidden" name="token" value="<?= escapar($_SESSION['token']) ?>">
                             <input type="hidden" name="accion" value="<?= escapar($confirmacion['accion']) ?>">
@@ -808,21 +822,25 @@ if ($error !== '' || $mensaje !== '') {
                             <button type="submit"><?= escapar($confirmacion['boton']) ?></button>
                         </form>
 
-                        <?php // "Cancelar" vuelve a index.php sin parámetros, la página queda limpia. ?>
+                        <?php // "Cancelar" vuelve a index.php sin parámetros ?>
                         <form action="index.php" method="get">
                             <button type="submit">Cancelar</button>
                         </form>
+
                     <?php else: ?>
                         <h3>Reposición de lunes</h3>
-                        <p role="status">Hoy es lunes: llegó repuesto nuevo. Ingresa el nuevo stock en la sección «Reabastecimiento de Stock».</p>
+                        <p role="status">
+                            Hoy es lunes: llegó repuesto nuevo. Ingresa el nuevo stock en la sección «Reabastecimiento de Stock».
+                        </p>
                     <?php endif; ?>
 
-                    <?php // El botón "Cerrar" solo va en los avisos, no en la confirmación. ?>
+                    <?php // Este boton solo me aparece en los avisos ?>
                     <?php if ($confirmacion === null): ?>
                         <form method="dialog">
                             <button type="submit">Cerrar</button>
                         </form>
                     <?php endif; ?>
+
                 </dialog>
             <?php endif; ?>
 
@@ -846,7 +864,7 @@ if ($error !== '' || $mensaje !== '') {
                     <p id="resumenClientes"><?= $totaldeClientes ?></p>
                 </div>
                 <div>
-                    <h3>Ganancia total</h3>
+                    <h3>Ingreso Total</h3>
                     <p id="resumenGanancia">$<?= escapar(number_format((float) $resumen['ganancia'], 2)) ?></p>
                 </div>
             </section>
@@ -1157,14 +1175,14 @@ if ($error !== '' || $mensaje !== '') {
 
                     <div>
                         <label for="fechaStock">Fecha de reposición:</label>
-                        <input type="date" id="fechaStock" name="fechaStock" value="<?= date('Y-m-d') ?>" readonly required>
+                        <input type="date" id="fechaStock" name="fechaStock" value="<?= date('Y-m-d') ?>"  required>
                     </div>
 
                     <!-- SOLO PRUEBAS: eliminar en producción -->
                     <div>
                         <label for="modoprobarLunes">
                             <input type="checkbox" id="modoprobarLunes" name="modoprobarLunes" value="1">
-                            Modo prueba (permitir reposición en día distinto a lunes)
+                            Modo prueba (permite escoger cualquier fecha, aunque no sea lunes)
                         </label>
                     </div>
 
